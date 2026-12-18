@@ -65,7 +65,7 @@ def web_search(keys: KeyStore, query: str, n: int = 8,
                 else:
                     keys.disable(provider, k.label, f"rejected ({code})")
                 errors.append(f"{provider}:{k.label} {code}")
-            except httpx.HTTPError as e:
+            except (httpx.HTTPError, ValueError) as e:  # ValueError: not JSON
                 errors.append(f"{provider}: {type(e).__name__}")
                 break  # provider problem: try the next provider
     raise SearchError("web search unavailable" + (f" ({', '.join(errors)})" if errors else

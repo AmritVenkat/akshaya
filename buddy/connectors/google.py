@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -182,11 +182,17 @@ def create_event(summary: str, start: str, end: str | None = None, description: 
                  all_day: bool = False, reminders_min: list[int] | None = None) -> str:
     """Write. start/end are ISO strings (date for all-day). Phase 5 calls this after approval."""
     if all_day:
-        s = {"date": start[:10]}
-        e = {"date": (end or start)[:10]}
+        # Google's all-day end date is exclusive: a one-day event ends the next day
+        d0 = date.fromisoformat(start[:10])
+        d1 = date.fromisoformat((end or start)[:10])
+        s = {"date": d0.isoformat()}
+        e = {"date": (max(d1, d0) + timedelta(days=1)).isoformat()}
     else:
-        s = {"dateTime": start}
-        e = {"dateTime": end or (datetime.fromisoformat(start) + timedelta(hours=1)).isoformat()}
+        # naive times are the user's local time; Calendar needs the offset spelled out
+        t0 = datetime.fromisoformat(start).astimezone()
+        t1 = datetime.fromisoformat(end).astimezone() if end else t0 + timedelta(hours=1)
+        s = {"dateTime": t0.isoformat()}
+        e = {"dateTime": t1.isoformat()}
     body = {"summary": summary, "description": description, "start": s, "end": e}
     if reminders_min:
         body["reminders"] = {"useDefault": False, "overrides": [

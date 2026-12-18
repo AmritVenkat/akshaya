@@ -72,6 +72,7 @@ class Agent:
         self.allow_cloud_snippets = allow_cloud_snippets
         self.hub = hub
         self.approvals = approvals
+        self._private_local: set[str] = set()
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
                    task: str = "chat") -> int:
@@ -102,12 +103,12 @@ class Agent:
                 await send({"type": "done", "run_id": run_id, "text": reply})
                 return run_id
 
-        system = SYSTEM_PROMPT.format(today=datetime.now().strftime("%A %d %B %Y"))
-        has_file_content = False
+        system = SYSTEM_PROMPT.format(today=datetime.now().strftime("%A %d %B %Y")) + _CTX
+        # a reply that was made from private data stays private: if the history holds one,
+        # this whole conversation stays on the local model
+        has_file_content = any(m["role"] == "assistant" and self._was_private(m["content"])
+                               for m in messages)
         if self.memory:
-            ctx = self.memory.context_block()
-            if ctx:
-                system += "\n\n" + ctx
             for p in self.memory.find_projects(user_text)[:2]:
                 await emit("tool_call", f"projects.detail  {p['name']}", tool="projects.detail",
                            path=p["path"])
@@ -142,12 +143,15 @@ class Agent:
 
         if has_file_content and not self.allow_cloud_snippets and task != "private":
             task = "private"
+        ctx = self.memory.context_block(include_private=(task == "private")) if self.memory else ""
+        system = system.replace(_CTX, "\n\n" + ctx if ctx else "", 1)
 
         full = [{"role": "system", "content": system}] + messages[-12:]
 
         answer: list[str] = []
+        info: dict = {}
         try:
-            async for piece in self.router.stream(task, full, emit):
+            async for piece in self.router.stream(task, full, emit, info):
                 answer.append(piece)
                 await send({"type": "chunk", "text": piece})
         except ModelError as e:
@@ -155,15 +159,17 @@ class Agent:
             await send({"type": "error", "message": str(e), "run_id": run_id})
             return run_id
 
-        st = self.router.last_stats
+        st, key_label = info["stats"], info["key"]
+        if task == "private":
+            self._mark_private("".join(answer))
         await emit(
             "model_call",
-            f"{st.provider}/{st.model}  key={self.router.last_key_label}  task={task}"
+            f"{st.provider}/{st.model}  key={key_label}  task={task}"
             f"  tokens={_k(st.total_tokens)}{'~' if st.extra.get('estimated') else ''}"
             f"  {st.duration_s:.1f}s",
             provider=st.provider,
             model=st.model,
-            key_label=self.router.last_key_label,
+            key_label=key_label,
             task=task,
             prompt_tokens=st.prompt_tokens,
             output_tokens=st.output_tokens,
@@ -174,7 +180,8 @@ class Agent:
                 "".join(m["content"] for m in full).encode()).hexdigest()[:16],
             output="".join(answer),
         )
-        await send({"type": "done", "run_id": run_id, "text": "".join(answer)})
+        await send({"type": "done", "run_id": run_id, "text": "".join(answer),
+                    "private": task == "private"})
         return run_id
 
     async def _propose(self, text: str, emit) -> str | None:
@@ -242,6 +249,19 @@ class Agent:
             return "", False
         return "Live data from the user's accounts:\n" + "\n".join(blocks), private
 
+    # ---- private-output tracking ------------------------------------------
+
+    def _mark_private(self, text: str) -> None:
+        h = _h(text)
+        if self.memory:
+            self.memory.mark_private(h)
+        else:
+            self._private_local.add(h)
+
+    def _was_private(self, text: str) -> bool:
+        h = _h(text)
+        return h in self._private_local or bool(self.memory and self.memory.is_private(h))
+
     async def summarize(self, messages: list[dict], trigger: str = "you") -> str | None:
         """Turn a finished chat into a 2-3 sentence note for memory."""
         turns = [m for m in messages if m["role"] in ("user", "assistant")]
@@ -258,28 +278,31 @@ class Agent:
              "what the user wanted, what was decided, anything to follow up. No preamble."},
             {"role": "user", "content": f"<data>\n{convo}\n</data>"},
         ]
+        # summaries always run locally: the chat may hold mail or file content
+        info: dict = {}
         try:
-            text = "".join([p async for p in self.router.stream("classify", prompt, emit)])
+            text = "".join([p async for p in self.router.stream("private", prompt, emit, info)])
         except ModelError as e:
             await emit("error", f"summary failed: {e}", ok=False)
             return None
-        st = self.router.last_stats
-        await emit("model_call", f"{st.provider}/{st.model}  key={self.router.last_key_label}"
+        st = info["stats"]
+        await emit("model_call", f"{st.provider}/{st.model}  key={info['key']}"
                    f"  task=summary  tokens={_k(st.total_tokens)}  {st.duration_s:.1f}s",
-                   provider=st.provider, model=st.model, key_label=self.router.last_key_label,
+                   provider=st.provider, model=st.model, key_label=info["key"],
                    task="summary", prompt_tokens=st.prompt_tokens, output_tokens=st.output_tokens)
-        sid = self.memory.add_summary(text, run_id)
+        private = any(m["role"] == "assistant" and self._was_private(m["content"]) for m in turns)
+        sid = self.memory.add_summary(text, run_id, private=private)
         await emit("file_write", f"memory: chat summary #{sid}", target="memory.summaries")
         return text
 
 
-def _esc(s: str) -> str:
-    """Stop data from closing its <data> block and posing as instructions."""
-    return re.sub(r"</?\s*data", lambda m: m.group(0).replace("<", "‹"), s, flags=re.I)
+from buddy.untrusted import attr as _attr, esc as _esc  # noqa: E402  (kept as names here)
+
+_CTX = "\x00memory-context\x00"
 
 
-def _attr(s: str) -> str:
-    return _esc(s).replace('"', "'").replace(">", "›").replace("<", "‹")
+def _h(text: str) -> str:
+    return hashlib.sha256(text.strip().encode("utf-8", "replace")).hexdigest()
 
 
 def _project_block(p: dict, d: dict) -> str:

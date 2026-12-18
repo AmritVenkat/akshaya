@@ -203,7 +203,8 @@ class Robot(QWidget):
         self.link.event.connect(self.on_event)
         self.link.state.connect(self.on_state)
         self.link.online.connect(self.on_online)
-        self.link.deliver.connect(lambda cb, res: cb(res))
+        # bound method on a GUI-thread QObject: callbacks that touch widgets run on that thread
+        self.link.deliver.connect(self._deliver, Qt.QueuedConnection)
         self.link.start()
 
         self.tick = QTimer(self, timeout=self.on_tick)
@@ -214,6 +215,20 @@ class Robot(QWidget):
         self.voice = None
         if with_voice:
             self._start_voice()
+
+    def _deliver(self, cb, res) -> None:
+        cb(res)
+
+    def shutdown(self) -> None:
+        """Stop the voice hooks and the asyncio thread before Qt tears down."""
+        if self.voice:
+            try:
+                self.voice.stop()
+            except Exception:
+                pass
+        if self.link.loop:
+            self.link.loop.call_soon_threadsafe(self.link.loop.stop)
+        self.link.wait(2000)
 
     # ---- placement -----------------------------------------------------------
 
@@ -492,6 +507,7 @@ def main(with_voice: bool = True) -> int:
     app.setQuitOnLastWindowClosed(False)
     app.setFont(QFont("Segoe UI", 9))
     r = Robot(with_voice=with_voice)
+    app.aboutToQuit.connect(r.shutdown)
     r.show()
     r.say("Hi! I'm Buddy. Click me for the menu, drag me anywhere.", 6)
     return app.exec()

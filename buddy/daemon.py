@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import math
 import os
 import secrets
 import time
@@ -120,7 +121,14 @@ class Daemon:
     def _spawn(self, coro) -> None:
         t = asyncio.create_task(coro)
         self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
+        t.add_done_callback(self._task_done)
+
+    def _task_done(self, t: asyncio.Task) -> None:
+        self._tasks.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            e = t.exception()
+            self.log.emit("error", f"background task {t.get_coro().__name__} stopped: "
+                          f"{type(e).__name__}: {str(e)[:160]}", ok=False)
 
     # ---- schedule: scout, morning brief, evening check-in -----------------
 
@@ -235,7 +243,12 @@ class Daemon:
                    card_id=card_id, answer=yes)
         if not yes:
             return {"card": card, "status": "rejected"}
-        status, result = await actions.execute(card, config.home(), emit, self.scout.starter_idea)
+        try:
+            status, result = await actions.execute(card, config.home(), emit,
+                                                   self.scout.starter_idea)
+        except Exception as e:  # never leave a card stuck in "approved"
+            status, result = "failed", f"{type(e).__name__}: {str(e)[:200]}"
+            await emit("error", f"card #{card_id} failed: {result}", ok=False)
         self.approvals.finish(card_id, status, result)
         self.hub.invalidate("tasks")
         self.hub.invalidate("cal")
@@ -245,17 +258,22 @@ class Daemon:
         since = self.router.settings.get("phone_since", "10m")
         while True:
             try:
-                replies, since = await asyncio.to_thread(
+                replies, new_since = await asyncio.to_thread(
                     phone.poll_replies, self.cfg.ntfy_server, self.cfg.ntfy_topic, since)
-                self.router.settings.set("phone_since", since)
                 for yes, cid, nonce in replies:
-                    card = self.approvals.get(cid)
-                    if not card or card["status"] != "pending" or not hmac.compare_digest(
-                            card["nonce"], nonce):
-                        continue
-                    await self.decide(cid, yes, "phone")
-            except Exception:
-                pass  # offline or ntfy hiccup: try again next round
+                    try:  # one bad reply must not drop the rest of the batch
+                        card = self.approvals.get(cid)
+                        if not card or card["status"] != "pending" or not hmac.compare_digest(
+                                card["nonce"], nonce):
+                            continue
+                        await self.decide(cid, yes, "phone")
+                    except Exception as e:
+                        self.log.emit("error", f"phone answer for card #{cid} failed: "
+                                      f"{type(e).__name__}: {str(e)[:120]}", ok=False)
+                since = new_since
+                self.router.settings.set("phone_since", since)
+            except Exception as e:  # offline or ntfy hiccup: try again next round
+                self.log.emit("system", f"phone poll: {type(e).__name__}", ok=False)
             await asyncio.sleep(20)
 
     # ---- timers, focus, keep-awake ------------------------------------
@@ -270,7 +288,7 @@ class Daemon:
         return {**self.timer, "remaining_s": max(0, round(self.timer["ends"] - time.time()))}
 
     def start_timer(self, minutes: float, label: str, focus: bool, by: str = "you") -> dict:
-        if minutes <= 0 or minutes > 600:
+        if not math.isfinite(minutes) or minutes <= 0 or minutes > 600:
             raise ValueError("minutes must be between 1 and 600")
         if self._timer_task:
             self._end_timer(completed=False)
@@ -330,14 +348,19 @@ class Daemon:
         k32 = ctypes.windll.kernel32
         awake = None
         while True:
-            st = Power()
-            plugged = bool(k32.GetSystemPowerStatus(ctypes.byref(st))) and st.ACLineStatus == 1
-            if plugged != awake:
-                # same thread every call: the event loop thread owns this state
-                k32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if plugged else 0))
-                self.log.emit("system", "keep-awake " + ("on (plugged in)" if plugged
-                                                          else "off (on battery)"))
-                awake = plugged
+            try:
+                st = Power()
+                plugged = (bool(k32.GetSystemPowerStatus(ctypes.byref(st)))
+                           and st.ACLineStatus == 1)
+                if plugged != awake:
+                    # same thread every call: the event loop thread owns this state
+                    k32.SetThreadExecutionState(ES_CONTINUOUS
+                                                | (ES_SYSTEM_REQUIRED if plugged else 0))
+                    awake = plugged
+                    self.log.emit("system", "keep-awake " + ("on (plugged in)" if plugged
+                                                              else "off (on battery)"))
+            except Exception as e:
+                self.log.emit("error", f"keep-awake: {type(e).__name__}", ok=False)
             await asyncio.sleep(120)
 
     def is_night(self) -> bool:
@@ -398,7 +421,10 @@ class Daemon:
     async def _daily_prune(self) -> None:
         while True:
             await asyncio.sleep(86400)
-            self.log.prune(self.cfg.retention_days)
+            try:
+                self.log.prune(self.cfg.retention_days)
+            except Exception as e:  # e.g. database is locked: try again tomorrow
+                self.log.emit("error", f"log prune failed: {type(e).__name__}", ok=False)
 
     # ---- protocol ------------------------------------------------------
 

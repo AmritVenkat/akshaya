@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buddy import client
@@ -246,15 +247,15 @@ def _show_card(c: dict) -> None:
     p = c["payload"]
     kind_icon = {"hackathon": "🏆", "task": "✅", "event": "📅", "draft": "✉️"}.get(c["kind"], "📋")
     score = f"  [dim]fit {c['score']:.0f}/10[/]" if c["kind"] == "hackathon" else ""
-    console.print(f"\n{kind_icon} [bold]#{c['id']} {c['title']}[/]{score}")
+    console.print(f"\n{kind_icon} [bold]#{c['id']} {escape(str(c['title']))}[/]{score}")
     for label, key in (("deadline", "deadline"), ("due", "due"), ("theme", "theme"),
                        ("mode", "mode"), ("where", "location"), ("prize", "prize"),
                        ("why you", "why"), ("link", "url"), ("from", "source")):
         if p.get(key):
-            console.print(f"   [dim]{label:>8}[/]  {p[key]}", markup=True)
+            console.print(f"   [dim]{label:>8}[/]  {escape(str(p[key]))}")
     console.print("   [dim]on Yes:[/]")
     for s in c.get("plan", []):
-        console.print(f"     • {s}")
+        console.print(f"     • {escape(str(s))}")
 
 
 def _decide(cid: int, yes: bool, dry: bool = False) -> int:

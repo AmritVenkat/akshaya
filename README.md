@@ -4,22 +4,48 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 6 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
-> key pool and model router, memory, projects, file search, and GitHub / LeetCode / Gmail /
-> Calendar / Tasks connectors, the hackathon scout, the Yes/No inbox, the floating robot and push-to-talk voice work today.
+> **Status: v1.0, all 7 phases done.** Daemon, live event log, chat, key pool and model
+> router, memory, projects, file search, GitHub / LeetCode / Gmail / Calendar / Tasks,
+> hackathon scout, Yes/No inbox, phone alerts and buttons, cloud watcher, floating robot,
+> push-to-talk voice, focus timers and `buddy doctor`.
+
+![Buddy's moods](docs/robot-moods.png)
+
+## Quick start
+
+```powershell
+git clone https://github.com/AmritVenkat/buddy; cd buddy
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+buddy keys add groq      # paste a free key from console.groq.com (hidden input)
+buddy robot
+```
+
+`install.ps1` makes the venv, installs Buddy with the robot and voice extras, pulls the
+local models, runs `buddy init`, puts `buddy` on your PATH, starts the daemon and runs
+`buddy doctor`, which lists anything left to set up with the exact fix.
+
+## 5-minute demo
+
+1. `buddy watch` in a second terminal: every step shows up live.
+2. `buddy chat` → "what's left in my projects?" (local model, your repos never leave the laptop).
+3. `buddy leetcode` → streak, weak topics, today's suggested problem.
+4. `buddy scout --dry-run` → hackathons ranked for you, nothing created.
+5. `buddy inbox` → answer a card with `d` (dry run), then `y`.
+6. `buddy timer 1 "demo"` → the robot shows the countdown, sleeps through focus, hops when done.
+7. Hold **Ctrl+Alt+Space**: "what's on my plate today?" → answer in the robot's bubble.
 
 ## Architecture
 
+Full diagram and the rules the code enforces: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```
-            ┌──────────── your laptop ────────────────────────────────┐
- buddy chat ─┐                                                         │
- buddy watch ┼─► TCP 127.0.0.1 + token ─► Core daemon                  │
- robot/voice ┘   (JSON lines)              ├─ agent loop ─► Ollama      │
-                                           ├─ event log ─► SQLite       │
-                                           │              + logs/*.jsonl│
-                                           └─ notify ─► ntfy ─┐         │
-            └─────────────────────────────────────────────────┼─────────┘
- GitHub Actions (every 30 min) ─ watcher/deadlines.json ─► ntfy ─► 📱 Android
+ CLI · robot · voice · phone ──► daemon (127.0.0.1 + token)
+                                   ├─ agent ─► router ─► Groq / Gemini / Ollama
+                                   ├─ scout · scheduler · timers
+                                   ├─ approvals ─► actions (only after Yes)
+                                   ├─ hub ─► GitHub · LeetCode · Google
+                                   └─ events ─► SQLite + JSONL ─► buddy watch / robot
+ GitHub Actions watcher (every 30 min) ─► ntfy ─► phone
 ```
 
 Runtime data lives in `~/.buddy` (never in this repo):
@@ -27,9 +53,11 @@ Runtime data lives in `~/.buddy` (never in this repo):
 | Path | What |
 |---|---|
 | `~/.buddy/config.toml` | settings (no keys, ever) |
-| `~/.buddy/buddy.sqlite3` | `events` and `runs` tables |
+| `~/.buddy/buddy.sqlite3` | events, runs, keys (labels only), memory, projects, file index, cards, focus sessions |
 | `~/.buddy/logs/YYYY-MM-DD.jsonl` | the same events as plain text |
-| `~/.buddy/daemon.json` | running daemon's port and auth token |
+| `~/.buddy/daemon.json` | running daemon's port and auth token (owner-only) |
+| `~/.buddy/notes/` | hackathon notes written after a Yes |
+| `~/.buddy/robot.json` | where you parked the robot |
 
 ## Setup (Windows)
 
@@ -171,8 +199,6 @@ random nonce matches.
 
 ## The robot and voice
 
-![Buddy's moods](docs/robot-moods.png)
-
 ```powershell
 pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic + hotkeys
 buddy robot                        # Buddy appears bottom right (starts the daemon if needed)
@@ -246,7 +272,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 4. ✅ Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. ✅ Scout and approvals: hackathon flow and the Inbox
 6. ✅ Robot and voice: floating animated robot, push-to-talk with faster-whisper
-7. Polish: demo mode, architecture diagram, one-command install
+7. ✅ Polish: `install.ps1`, `buddy doctor`, architecture diagram, code review fixes
 
 ## Tests
 

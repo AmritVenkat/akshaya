@@ -158,6 +158,7 @@ def add_parsers(sub) -> None:
     vo = sub.add_parser("voice", help="test the mic and speech-to-text")
     vo.add_argument("action", choices=["test"], nargs="?", default="test")
     vo.add_argument("--seconds", type=int, default=5)
+    sub.add_parser("doctor", help="check setup: what works, what's missing, how to fix")
     au = sub.add_parser("autostart", help="start Buddy when you sign in")
     au.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
@@ -185,6 +186,10 @@ def dispatch(args) -> int | None:
         return timer_cmd("start", minutes, " ".join(args.label), args.no_focus)
     if args.cmd == "voice":
         return voice_test(args.seconds)
+    if args.cmd == "doctor":
+        from buddy.doctor import run
+
+        return run()
     if args.cmd == "autostart":
         return autostart_cmd(args.action)
     return None

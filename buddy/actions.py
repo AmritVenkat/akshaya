@@ -82,15 +82,18 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
             except Exception:
                 idea = ""
         f = notes_dir(home) / "hackathons" / f"{_slug(card['title'])}.md"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(
-            f"# {card['title']}\n\n- Link: {p.get('url', '-')}\n- Deadline: {deadline or '-'}\n"
-            f"- Theme: {p.get('theme', '-')}\n- Mode: {p.get('mode', '-')}\n"
-            f"- Why it suits you: {p.get('why', '-')}\n\n## Starter idea\n\n"
-            f"{idea or '_Ask Buddy: hackathon mode for this problem statement._'}\n",
-            encoding="utf-8")
-        await emit("file_write", f"note {f.name}", path=str(f))
-        done.append(f"note {f}")
+        body = (f"# {card['title']}\n\n- Link: {p.get('url', '-')}\n- Deadline: {deadline or '-'}\n"
+                f"- Theme: {p.get('theme', '-')}\n- Mode: {p.get('mode', '-')}\n"
+                f"- Why it suits you: {p.get('why', '-')}\n\n## Starter idea\n\n"
+                f"{idea or '_Ask Buddy: hackathon mode for this problem statement._'}\n")
+
+        def write_note():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body, encoding="utf-8")
+            return True
+
+        if await step("note.write", write_note):
+            await emit("file_write", f"note {f.name}", path=str(f))
     elif kind == "task":
         await step("tasks.create", gg.create_task, p["title"], p.get("notes", ""), p.get("due"))
     elif kind == "event":

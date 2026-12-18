@@ -55,6 +55,26 @@ class Memory:
         self._lock = lock
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
+            self._db.execute("CREATE TABLE IF NOT EXISTS private_outputs"
+                             " (h TEXT PRIMARY KEY, t REAL NOT NULL)")
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(summaries)")}
+            if "private" not in cols:
+                self._db.execute("ALTER TABLE summaries ADD COLUMN private INTEGER NOT NULL"
+                                 " DEFAULT 0")
+
+    # ---- replies made from private data --------------------------------------
+
+    def mark_private(self, h: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO private_outputs (h, t) VALUES (?, ?)",
+                             (h, time.time()))
+            self._db.execute("DELETE FROM private_outputs WHERE t < ?",
+                             (time.time() - 30 * 86400,))
+
+    def is_private(self, h: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM private_outputs WHERE h = ?",
+                                    (h,)).fetchone() is not None
 
     # ---- facts ---------------------------------------------------------
 
@@ -91,15 +111,17 @@ class Memory:
 
     # ---- summaries -----------------------------------------------------
 
-    def add_summary(self, text: str, run_id: int | None = None) -> int:
+    def add_summary(self, text: str, run_id: int | None = None, private: bool = False) -> int:
         with self._lock, self._db:
-            cur = self._db.execute("INSERT INTO summaries (t, run_id, text) VALUES (?,?,?)",
-                                   (time.time(), run_id, redact(text.strip())[:2000]))
+            cur = self._db.execute(
+                "INSERT INTO summaries (t, run_id, text, private) VALUES (?,?,?,?)",
+                (time.time(), run_id, redact(text.strip())[:2000], int(private)))
             return int(cur.lastrowid)
 
-    def summaries(self, n: int = 5) -> list[dict]:
+    def summaries(self, n: int = 5, include_private: bool = True) -> list[dict]:
+        where = "" if include_private else " WHERE private = 0"
         with self._lock:
-            rows = self._db.execute("SELECT * FROM summaries ORDER BY id DESC LIMIT ?",
+            rows = self._db.execute(f"SELECT * FROM summaries{where} ORDER BY id DESC LIMIT ?",
                                     (n,)).fetchall()
         return [dict(r) for r in reversed(rows)]
 
@@ -154,7 +176,9 @@ class Memory:
 
     # ---- prompt context ------------------------------------------------
 
-    def context_block(self, max_chars: int = 3500) -> str:
+    def context_block(self, max_chars: int = 3500, include_private: bool = False) -> str:
+        """Facts are the user's own words. Repo commit messages and chat summaries are
+        not, so they go in an escaped <data> block."""
         parts: list[str] = []
         facts = self.facts()
         if facts:
@@ -162,8 +186,9 @@ class Memory:
             for f in facts:
                 parts.append(f"- [{f['kind']}] {f['text']}")
         projs = self.projects()[:15]
+        data: list[str] = []
         if projs:
-            parts.append("\nThe user's projects (git repos, most recent first):")
+            data.append("The user's projects (git repos, most recent first):")
             for p in projs:
                 age = _age(p["last_commit_t"])
                 stack = ", ".join(p["stack"][:4]) or "unknown stack"
@@ -172,13 +197,17 @@ class Memory:
                     flags.append(f"{p['dirty']} uncommitted")
                 if p["todos"]:
                     flags.append(f"{p['todos']} TODOs")
-                parts.append(f"- {p['name']} ({stack}); last commit {age}: "
+                data.append(f"- {p['name']} ({stack}); last commit {age}: "
                              f"{p['last_commit_msg'][:60]}" + (f"; {', '.join(flags)}" if flags else ""))
-        sums = self.summaries(3)
+        sums = self.summaries(3, include_private=include_private)
         if sums:
-            parts.append("\nNotes from recent conversations:")
+            data.append("Notes from recent conversations:")
             for s in sums:
-                parts.append(f"- {datetime.fromtimestamp(s['t']):%d %b}: {s['text'][:300]}")
+                data.append(f"- {datetime.fromtimestamp(s['t']):%d %b}: {s['text'][:300]}")
+        if data:
+            from buddy.untrusted import esc
+
+            parts.append('\n<data source="memory">\n' + esc("\n".join(data)) + "\n</data>")
         text = "\n".join(parts)
         return text[:max_chars]
 

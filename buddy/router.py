@@ -91,7 +91,10 @@ class Router:
 
     # ---- streaming -----------------------------------------------------
 
-    async def stream(self, task: str, messages: list[dict], emit: Emit) -> AsyncIterator[str]:
+    async def stream(self, task: str, messages: list[dict], emit: Emit,
+                     info: dict | None = None) -> AsyncIterator[str]:
+        """Yield the answer. `info`, if given, gets this call's own stats/key/route: read
+        those, not last_*, which another concurrent request may have overwritten."""
         task, routes = self.plan(task, messages)
         await emit("plan", f"task={task}  route: {' → '.join(routes)}"
                    + ("  (privacy mode)" if self.privacy else ""), task=task, routes=routes)
@@ -109,7 +112,7 @@ class Router:
                 except ModelError as e:
                     failures.append(str(e))
                     break
-                self._done(route, client.last_stats, "local")
+                self._done(route, client.last_stats, "local", info)
                 return
 
             budget = self._budget(provider)
@@ -159,13 +162,16 @@ class Router:
                                ok=False, provider=provider, key_label=key.label)
                     break  # provider-side problem: next route, not next key
                 self.keys.mark_ok(provider, key.label)
-                self._done(route, client.last_stats, key.label)
+                self._done(route, client.last_stats, key.label, info)
                 return
 
         raise ModelError("No model available. " + (failures[-1] if failures else
                          "Add a key (buddy keys add groq) or start Ollama."))
 
-    def _done(self, route: str, stats: CallStats, key_label: str) -> None:
+    def _done(self, route: str, stats: CallStats, key_label: str, info: dict | None) -> None:
+        # no await between the client finishing and here, so its last_stats is this call's
+        if info is not None:
+            info.update(stats=stats, key=key_label, route=route)
         self.last_route = route
         self.last_stats = stats
         self.last_key_label = key_label

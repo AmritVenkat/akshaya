@@ -27,3 +27,6 @@ logs/
 .idea/
 Thumbs.db
 .DS_Store
+
+# graphify output (local, rebuild with /graphify buddy)
+graphify-out/

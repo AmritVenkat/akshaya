@@ -230,7 +230,11 @@ class FileIndex:
         if not rows:
             self._matrix, self._ids = np.zeros((0, 1), dtype=np.float32), []
             return
-        m = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
+        vecs = [np.frombuffer(r[1], dtype=np.float32) for r in rows]
+        dim = max({len(v) for v in vecs}, key=lambda d: sum(len(v) == d for v in vecs))
+        keep = [i for i, v in enumerate(vecs) if len(v) == dim]  # drop old-model rows
+        rows = [rows[i] for i in keep]
+        m = np.vstack([vecs[i] for i in keep])
         norms = np.linalg.norm(m, axis=1, keepdims=True)
         norms[norms == 0] = 1
         self._matrix, self._ids = m / norms, [r[0] for r in rows]
@@ -253,15 +257,16 @@ class FileIndex:
         # meaning part
         if self._matrix is None:
             self._load_matrix()
-        if self._ids:
+        matrix, ids = self._matrix, self._ids  # the indexer may reset these meanwhile
+        if ids and matrix is not None:
             q = self.embed([query])
-            if q:
+            if q and len(q[0]) == matrix.shape[1]:  # embed model changed: keyword only
                 v = np.asarray(q[0], dtype=np.float32)
                 v /= (np.linalg.norm(v) or 1)
-                sims = self._matrix @ v
+                sims = matrix @ v
                 top = np.argsort(-sims)[:50]
                 for idx in top:
-                    cid = self._ids[int(idx)]
+                    cid = ids[int(idx)]
                     scores[cid] = scores.get(cid, 0) + float(sims[idx])
         if not scores:
             return []

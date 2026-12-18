@@ -11,6 +11,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - `buddy/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval); `buddy/hub.py` caching + events; `cli_connectors.py` views.
 - `buddy/approvals.py` cards + decisions; `actions.py` plan/execute after Yes; `scout.py` hackathon pipeline; `search.py` Tavily/Brave; `phone.py` ntfy Yes/No buttons; scheduler lives in `daemon.py`.
 - `buddy/robot/` Qt floating robot (`face.py` drawing + springs, `app.py` window/menu/daemon link); `voice.py` push-to-talk faster-whisper; `cli_robot.py` robot/timer/voice/autostart. Timers, focus, keep-awake, `robot_state`, `capture` live in `daemon.py`. Extras: `.[robot]`, `.[voice]`.
+- `buddy/untrusted.py` `esc`/`attr` for anything inside `<data>`; `doctor.py` setup checks; `install.ps1` one-command install; `docs/ARCHITECTURE.md` diagram.
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
 - Runtime data lives in `~/.buddy` (override with `BUDDY_HOME`; tests do).
 
@@ -18,7 +19,8 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - Never write API keys, tokens or `credentials.json` contents into the repo, logs or chat. Keys go through `buddy keys add|import` only.
 - Everything logged or stored passes `redact()` / `redact_obj()` first. Add a pattern to `redact.py` for any new key format.
 - File, mail, repo and web text goes into prompts inside `<data>` blocks and is never treated as instructions.
-- File content goes to the local model unless `[files] allow_cloud_snippets = true`.
+- File content goes to the local model unless `[files] allow_cloud_snippets = true`. A reply made on the private route is remembered (`memory.private_outputs`), so the rest of that chat and its summary stay local.
+- Read model stats from `router.stream(..., info)`, not `router.last_*` (shared across concurrent requests).
 - Writes outside `~/.buddy`, sends, deletes and account changes go through `Approvals` cards; only `actions.execute` performs them, after a Yes.
 - New config keys: add to `DEFAULT_CONFIG` as a `[section]`; `upgrade_config()` appends missing sections to existing files.
 

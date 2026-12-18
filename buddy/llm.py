@@ -81,6 +81,8 @@ class OllamaChat:
             raise ModelError(
                 f"Can't reach Ollama at {self.url}. Is it running? Start the Ollama app."
             ) from e
+        except (httpx.HTTPError, ValueError) as e:  # timeouts, broken stream, bad JSON line
+            raise ModelError(f"Ollama: {type(e).__name__}: {str(e)[:120]}") from e
         finally:
             self._stats.duration_s = time.perf_counter() - started
 

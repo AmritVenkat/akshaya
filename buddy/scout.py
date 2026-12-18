@@ -17,6 +17,7 @@ from typing import Awaitable, Callable
 from urllib.parse import urlparse
 
 from buddy import config
+from buddy.untrusted import esc
 from buddy.actions import is_future, parse_date
 from buddy.approvals import Approvals, dedupe_key
 from buddy.hub import ConnectorError, Hub
@@ -102,12 +103,13 @@ class Scout:
 
     async def _ask(self, task: str, system: str, data: str, emit: Emit) -> str:
         msgs = [{"role": "system", "content": system},
-                {"role": "user", "content": f"<data>\n{data}\n</data>"}]
-        text = "".join([p async for p in self.router.stream(task, msgs, emit)])
-        st = self.router.last_stats
-        await emit("model_call", f"{st.provider}/{st.model}  key={self.router.last_key_label}"
+                {"role": "user", "content": f"<data>\n{esc(data)}\n</data>"}]
+        info: dict = {}
+        text = "".join([p async for p in self.router.stream(task, msgs, emit, info)])
+        st, key_label = info["stats"], info["key"]
+        await emit("model_call", f"{st.provider}/{st.model}  key={key_label}"
                    f"  task=scout.{task}  tokens={st.total_tokens}  {st.duration_s:.1f}s",
-                   provider=st.provider, model=st.model, key_label=self.router.last_key_label,
+                   provider=st.provider, model=st.model, key_label=key_label,
                    task=f"scout.{task}", prompt_tokens=st.prompt_tokens,
                    output_tokens=st.output_tokens)
         return text
@@ -259,4 +261,6 @@ class Scout:
         async def quiet(*a, **k):
             return None
 
-        return await self._ask("quick", sysp, data, quiet)
+        # cards found in Gmail were ranked locally; their idea is made locally too
+        task = "private" if p.get("source") == "gmail" else "quick"
+        return await self._ask(task, sysp, data, quiet)

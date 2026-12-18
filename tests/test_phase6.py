@@ -84,3 +84,13 @@ def test_robot_moods_render_offscreen():
     for _ in range(200):
         moving = f.step(1 / 30)
     assert moving is False
+
+
+def test_doctor_never_raises_and_reports_daemon_down():
+    from buddy import doctor
+
+    config.ensure_home()
+    rows = doctor.checks()
+    areas = {r[1]: r for r in rows}
+    assert areas["daemon"][0] == doctor.BAD and "buddy daemon start" in areas["daemon"][3]
+    assert "config" in areas and "storage" in areas
