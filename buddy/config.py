@@ -7,6 +7,7 @@ mixes with the source code. Set BUDDY_HOME to use another folder (tests do).
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,19 @@ gemini = 1000000
 [privacy]
 # true = everything stays on the local model. Toggle at runtime: buddy privacy on|off
 mode = false
+
+[files]
+# Folders Buddy may read. Secrets (.ssh, .env, keys, browser profiles) are always skipped.
+roots = ["~/Projects", "~/dev", "~/Documents", "~/Downloads", "~/Desktop",
+         "~/OneDrive/Documents", "~/OneDrive/Desktop"]
+# Also treat git repos sitting directly in your home folder (like ~/Buddy) as projects.
+home_repos = true
+# Local Ollama model for search by meaning. Pull it once: ollama pull nomic-embed-text
+embed_model = "nomic-embed-text"
+# false = file contents only ever go to the local model
+allow_cloud_snippets = false
+# Re-scan projects and re-index changed files this often (hours, 0 = never)
+reindex_hours = 6
 
 [logs]
 # quiet = answers only, normal = tool calls, debug = full model input/output (secrets redacted)
@@ -100,6 +114,11 @@ class Config:
     long_context_chars: int = 30000
     budgets: dict = field(default_factory=lambda: dict(DEFAULT_BUDGETS))
     privacy: bool = False
+    file_roots: list = field(default_factory=lambda: list(DEFAULT_ROOTS))
+    home_repos: bool = True
+    embed_model: str = "nomic-embed-text"
+    allow_cloud_snippets: bool = False
+    reindex_hours: float = 6
     raw: dict = field(default_factory=dict)
 
 
@@ -111,6 +130,8 @@ DEFAULT_ROUTES = {
     "private": ["ollama"],
 }
 DEFAULT_BUDGETS = {"groq": 400000, "gemini": 1000000}
+DEFAULT_ROOTS = ["~/Projects", "~/dev", "~/Documents", "~/Downloads", "~/Desktop",
+                 "~/OneDrive/Documents", "~/OneDrive/Desktop"]
 
 
 def ensure_home() -> Path:
@@ -120,13 +141,34 @@ def ensure_home() -> Path:
     if not config_path().exists():
         config_path().write_text(DEFAULT_CONFIG, encoding="utf-8")
     else:
-        text = config_path().read_text(encoding="utf-8")
-        if "[router]" not in text:  # upgrade a Phase 1 config in place
-            start = DEFAULT_CONFIG.index("[router]")
-            end = DEFAULT_CONFIG.index("[logs]")
-            with open(config_path(), "a", encoding="utf-8") as f:
-                f.write("\n# ---- added by Buddy v0.2 ----\n" + DEFAULT_CONFIG[start:end])
+        upgrade_config(config_path().read_text(encoding="utf-8"))
     return h
+
+
+def _sections(text: str) -> dict[str, str]:
+    """Split a TOML text into {header: section text (header included)}."""
+    out: dict[str, str] = {}
+    matches = list(re.finditer(r"^\[([a-z_]+)\]\s*$", text, re.M))
+    for i, m in enumerate(matches):
+        start = m.start()
+        # include the comment lines directly above the header
+        prev_end = matches[i - 1].end() if i else 0
+        block_start = text.rfind("\n\n", prev_end, start)
+        start = block_start + 2 if block_start != -1 else start
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        nxt = text.rfind("\n\n", start, end)
+        out[m.group(1)] = text[start:nxt if nxt > m.end() and i + 1 < len(matches) else end]
+    return out
+
+
+def upgrade_config(text: str) -> None:
+    """Append sections that a newer Buddy added and this config file lacks."""
+    have = set(re.findall(r"^\[([a-z_]+)\]\s*$", text, re.M))
+    missing = [body for name, body in _sections(DEFAULT_CONFIG).items() if name not in have]
+    if missing:
+        with open(config_path(), "a", encoding="utf-8") as f:
+            f.write("\n# ---- added by a newer Buddy ----\n" + "\n\n".join(
+                b.strip() + "\n" for b in missing))
 
 
 def load() -> Config:
@@ -137,6 +179,7 @@ def load() -> Config:
     lg = raw.get("logs", {})
     n = raw.get("notify", {})
     d = raw.get("daemon", {})
+    fs = raw.get("files", {})
     r = dict(raw.get("router", {}))
     long_chars = int(r.pop("long_context_chars", 30000))
     routes = dict(DEFAULT_ROUTES)
@@ -151,6 +194,11 @@ def load() -> Config:
         long_context_chars=long_chars,
         budgets=budgets,
         privacy=bool(raw.get("privacy", {}).get("mode", False)),
+        file_roots=list(fs.get("roots", DEFAULT_ROOTS)),
+        home_repos=bool(fs.get("home_repos", True)),
+        embed_model=fs.get("embed_model", "nomic-embed-text"),
+        allow_cloud_snippets=bool(fs.get("allow_cloud_snippets", False)),
+        reindex_hours=float(fs.get("reindex_hours", 6)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

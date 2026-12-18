@@ -4,8 +4,8 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 2 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
-> key pool in the OS keyring, and the Groq/Gemini/Ollama router work today.
+> **Status: Phase 3 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
+> key pool and model router, memory, project dashboard and local file search work today.
 
 ## Architecture
 
@@ -42,6 +42,13 @@ pip install -e ".[dev]"
 ollama pull llama3.2:3b
 buddy init
 buddy daemon start
+```
+
+To run `buddy` from any folder without activating the venv, `buddy init` creates
+`~/.buddy/bin/buddy.cmd`. Add that folder to your user PATH once, then open a new terminal:
+
+```powershell
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + "$HOME\.buddy\bin", 'User')
 ```
 
 ## Use it
@@ -86,6 +93,30 @@ Within a provider, the least-used key goes first. A rate-limited key (429) cools
 and the next key is tried; a rejected key (401/403) is disabled. When a provider hits
 its daily token budget (`[budgets]`) it is skipped. Ollama is always the last resort.
 
+## Memory, projects and files
+
+```powershell
+buddy memory                                  # everything Buddy knows; nothing hidden
+buddy memory add goal "Win a hackathon before March"
+buddy memory add skill "Python, React, FastAPI"
+buddy memory edit 3 "new text"   /   buddy memory remove 3
+buddy projects --scan                         # dashboard of every git repo
+buddy projects show Helm                      # commits, branches, uncommitted, TODOs
+ollama pull nomic-embed-text                  # once, for search by meaning
+buddy files index                             # only changed files after the first run
+buddy files search "where is the auth code"
+```
+
+In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
+that repo, and "where/which file" questions search your files. File contents keep the
+request on the local model unless `[files] allow_cloud_snippets = true`. When a chat ends,
+Buddy stores a 2–3 sentence note instead of the transcript. Projects and files re-index
+every `reindex_hours` (default 6).
+
+Buddy reads only the `[files] roots` folders and always skips `.ssh`, `.env`, keys,
+certificates, password stores, browser profiles, `AppData`, `node_modules` and `.git`.
+Text is redacted before it is stored.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -121,7 +152,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 
 1. ✅ Foundation: daemon, event logger, `buddy watch`, `buddy chat` with a local model
 2. ✅ Router and keys: Groq, Gemini, key pool, usage budgets
-3. Memory and files: profile, repo scanner, file search
+3. ✅ Memory and files: profile, repo scanner, file search
 4. Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. Scout and approvals: hackathon flow and the Inbox
 6. Robot and voice: floating animated robot, push-to-talk with faster-whisper

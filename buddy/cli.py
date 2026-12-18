@@ -105,6 +105,23 @@ def chat(verbosity: str | None) -> int:
     console.print(f"[bold cyan]Buddy[/] v{__version__}  ·  [dim]/quit to leave, /clear to forget, "
                   f"/verbose quiet|normal|debug[/]")
     history: list[dict] = []
+    try:
+        return _chat_loop(history, level)
+    finally:
+        _save_summary(history)
+
+
+def _save_summary(history: list[dict]) -> None:
+    if sum(m["role"] == "user" for m in history) < 2:
+        return
+    try:
+        with console.status("[dim]Saving a short note of this chat…[/]"):
+            asyncio.run(asyncio.wait_for(client.call("chat_end", {"messages": history}), 120))
+    except (client.DaemonNotRunning, asyncio.TimeoutError, KeyboardInterrupt, OSError):
+        pass
+
+
+def _chat_loop(history: list[dict], level: str) -> int:
     while True:
         try:
             text = console.input("\n[bold green]you ›[/] ").strip()
@@ -250,6 +267,11 @@ def init_cmd() -> int:
 
     config.ensure_home()
     cfg = config.load()
+    shim = config.home() / "bin" / "buddy.cmd"
+    if os.name == "nt" and not shim.exists():
+        shim.parent.mkdir(exist_ok=True)
+        shim.write_text(f'@echo off\r\n"{Path(sys.executable).with_name("buddy.exe")}" %*\r\n',
+                        encoding="ascii")
     console.print(f"[green]✔[/] Data folder: {config.home()}")
     console.print(f"[green]✔[/] Settings:    {config.config_path()}")
     try:
@@ -394,6 +416,155 @@ def privacy_cmd(action: str) -> int:
     return 0
 
 
+# ---- memory / projects / files -------------------------------------------
+
+def _call(method: str, params: dict | None = None) -> dict | None:
+    try:
+        msg = asyncio.run(client.call(method, params or {}))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return None
+    if msg.get("type") == "error":
+        err.print(f"[red]✖ {msg['message']}[/]")
+        return None
+    return msg
+
+
+def memory_cmd(action: str, args: list[str]) -> int:
+    params: dict = {"action": action}
+    try:
+        if action == "add":
+            params.update(kind=args[0], text=" ".join(args[1:]))
+        elif action == "edit":
+            params.update(id=int(args[0]), text=" ".join(args[1:]))
+        elif action in ("remove", "forget_summary"):
+            params.update(id=int(args[0]))
+    except (IndexError, ValueError):
+        err.print("[red]Usage:[/] buddy memory add <kind> <text> | edit <id> <text> | "
+                  "remove <id> | forget-summary <id>")
+        return 1
+    msg = _call("memory", params)
+    if msg is None:
+        return 1
+    if not msg["facts"]:
+        console.print("[dim]No facts yet. Add some, e.g.:[/]")
+        console.print('  buddy memory add goal "Win a hackathon before March"')
+        console.print('  buddy memory add skill "Python, React, Flask"')
+        console.print(f"[dim]  kinds: {', '.join(msg['kinds'])}[/]")
+    else:
+        table = Table(title="What Buddy knows about you")
+        table.add_column("id", justify="right")
+        table.add_column("kind")
+        table.add_column("fact")
+        for f in msg["facts"]:
+            table.add_row(str(f["id"]), f["kind"], f["text"])
+        console.print(table)
+    if msg["summaries"] and action in ("list", "forget_summary"):
+        console.print("\n[bold]Recent chat notes[/] [dim](buddy memory forget-summary <id>)[/]")
+        from datetime import datetime as _dt
+        for s in msg["summaries"][-10:]:
+            console.print(f"  [dim]#{s['id']} {_dt.fromtimestamp(s['t']):%d %b %H:%M}[/]  {s['text']}")
+    return 0
+
+
+def _age(t: float) -> str:
+    if not t:
+        return "-"
+    d = time.time() - t
+    if d < 3600:
+        return f"{int(d // 60)}m"
+    if d < 86400:
+        return f"{int(d // 3600)}h"
+    return f"{int(d // 86400)}d"
+
+
+def projects_cmd(scan: bool, name: str | None) -> int:
+    if name:
+        msg = _call("project_show", {"name": name})
+        if msg is None:
+            return 1
+        p, d = msg["project"], msg["detail"]
+        console.print(f"[bold cyan]{p['name']}[/]  [dim]{p['path']}[/]")
+        console.print(f"  stack:   {', '.join(p['stack']) or '?'}")
+        console.print(f"  branch:  {p['branch']}   commits: {p['commits']}   remote: {p['remote'] or '-'}")
+        if d["recent_commits"]:
+            console.print("  [bold]recent commits[/]")
+            for c in d["recent_commits"]:
+                console.print(f"    {c}")
+        if d["uncommitted"]:
+            console.print(f"  [yellow]uncommitted ({len(d['uncommitted'])})[/]")
+            for s in d["uncommitted"][:10]:
+                console.print(f"    {s}")
+        if d["todos"]:
+            console.print(f"  [bold]TODO/FIXME[/] ({d['todo_total']})")
+            for s in d["todos"]:
+                console.print(f"    {s}", markup=False)
+        return 0
+    with console.status("Scanning your repos…" if scan else "Loading projects…"):
+        msg = _call("projects", {"scan": scan})
+    if msg is None:
+        return 1
+    table = Table(title=f"Your projects ({len(msg['projects'])})")
+    for col in ("name", "stack", "branch", "last commit", "message", "dirty", "TODOs"):
+        table.add_column(col, justify="right" if col in ("dirty", "TODOs", "last commit") else "left",
+                         overflow="fold")
+    for p in msg["projects"]:
+        table.add_row(p["name"], ", ".join(p["stack"][:3]), p["branch"],
+                      _age(p["last_commit_t"]), p["last_commit_msg"][:40],
+                      f"[yellow]{p['dirty']}[/]" if p["dirty"] else "0", str(p["todos"]))
+    console.print(table)
+    console.print("[dim]Details: buddy projects show <name>   Re-scan: buddy projects --scan[/]")
+    return 0
+
+
+def files_cmd(action: str, query: list[str], full: bool) -> int:
+    if action == "status":
+        msg = _call("files_status")
+        if msg is None:
+            return 1
+        console.print(f"files: {msg['files']:,}   chunks: {msg['chunks']:,}   "
+                      f"with embeddings: {msg['embedded_chunks']:,}")
+        console.print("search by meaning: " + ("[green]on[/]" if msg["embeddings"] else
+                      f"[yellow]off[/] (run: ollama pull {msg['embed_model']})"))
+        console.print("roots: " + ", ".join(msg["roots"]))
+        return 0
+    if action == "index":
+        async def run() -> int:
+            async for m in client.stream("files_index", {"full": full}):
+                if m["type"] == "progress":
+                    console.print(f"[dim]  {m['message']}[/]")
+                elif m["type"] == "error":
+                    err.print(f"[red]✖ {m['message']}[/]")
+                    return 1
+                elif m["type"] == "done":
+                    r = m["result"]
+                    console.print(f"[green]✔ indexed {r['indexed']} files ({r['chunks']} chunks), "
+                                  f"removed {r['removed']}, {r['seconds']}s[/]"
+                                  + ("" if r["embeddings"] else "  [yellow]keyword-only[/]"))
+                    return 0
+            return 1
+        try:
+            with console.status("Indexing files (first run can take a while)…"):
+                return asyncio.run(run())
+        except client.DaemonNotRunning as e:
+            err.print(f"[red]{e}[/]")
+            return 1
+    q = " ".join(query)
+    if not q:
+        err.print('[red]Usage:[/] buddy files search "where is the auth code"')
+        return 1
+    msg = _call("files_search", {"query": q, "k": 8})
+    if msg is None:
+        return 1
+    if not msg["hits"]:
+        console.print("[dim]No matches. Index first: buddy files index[/]")
+    for h in msg["hits"]:
+        console.print(f"[bold]{h['path']}[/]  [dim]score {h['score']}[/]")
+        snippet = " ".join(h["text"].split())[:200]
+        console.print("  " + snippet, style="dim", markup=False)
+    return 0
+
+
 # ---- entry ----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -416,6 +587,21 @@ def build_parser() -> argparse.ArgumentParser:
     kt = ksub.add_parser("test", help="make one tiny real request per key")
     kt.add_argument("provider", nargs="?")
     kt.add_argument("label", nargs="?")
+
+    mem = sub.add_parser("memory", help="view and edit what Buddy knows about you")
+    mem.add_argument("action", nargs="?", default="list",
+                     choices=["list", "add", "edit", "remove", "forget-summary"])
+    mem.add_argument("rest", nargs="*", help="kind and text, or id")
+
+    pj = sub.add_parser("projects", help="dashboard of your git repos")
+    pj.add_argument("show", nargs="?", choices=["show"], help="show one project")
+    pj.add_argument("name", nargs="?")
+    pj.add_argument("--scan", action="store_true", help="re-scan your folders first")
+
+    fl = sub.add_parser("files", help="search your files by meaning")
+    fl.add_argument("action", choices=["index", "search", "status"])
+    fl.add_argument("query", nargs="*")
+    fl.add_argument("--full", action="store_true", help="re-index everything")
 
     pv = sub.add_parser("privacy", help="force everything onto the local model")
     pv.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
@@ -465,6 +651,12 @@ def main(argv: list[str] | None = None) -> int:
         if a == "remove":
             return keys_remove(args.provider, args.label)
         return keys_test(args.provider, args.label)
+    if args.cmd == "memory":
+        return memory_cmd(args.action.replace("-", "_"), args.rest)
+    if args.cmd == "projects":
+        return projects_cmd(args.scan, args.name)
+    if args.cmd == "files":
+        return files_cmd(args.action, args.query, args.full)
     if args.cmd == "privacy":
         return privacy_cmd(args.action)
     if args.cmd == "daemon":

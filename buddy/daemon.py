@@ -14,11 +14,15 @@ import json
 import os
 import secrets
 import time
+from pathlib import Path
 
 from buddy import __version__, config
 from buddy.agent import Agent
 from buddy.events import EventLog
+from buddy.files import FileIndex
 from buddy.keys import KeyStore
+from buddy.memory import KINDS, Memory
+from buddy.projects import find_repos, project_detail, scan_repo
 from buddy.router import Router
 
 MAX_LINE = 16 * 1024 * 1024
@@ -32,7 +36,12 @@ class Daemon:
         self.log = EventLog(config.db_path(), config.logs_dir())
         self.keys = keys or KeyStore(config.db_path())
         self.router = Router(cfg, self.log, self.keys, clients)
-        self.agent = Agent(self.log, self.router)
+        self.memory = Memory(self.log._db, self.log._lock)
+        self.files = FileIndex(self.log._db, self.log._lock, cfg.file_roots, cfg.ollama_url,
+                               cfg.embed_model)
+        self.agent = Agent(self.log, self.router, self.memory, self.files,
+                           cfg.allow_cloud_snippets)
+        self._index_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
         self._server: asyncio.base_events.Server | None = None
@@ -52,6 +61,8 @@ class Daemon:
         self.log.emit("system", f"daemon started on 127.0.0.1:{port} (v{__version__})",
                       pid=os.getpid(), pruned_events=removed)
         self._spawn(self._daily_prune())
+        if self.cfg.reindex_hours > 0:
+            self._spawn(self._reindex_loop())
         return port
 
     async def serve_forever(self) -> None:
@@ -85,6 +96,53 @@ class Daemon:
         t = asyncio.create_task(coro)
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
+
+    async def _reindex_loop(self) -> None:
+        await asyncio.sleep(60)  # let the laptop settle after login
+        while True:
+            try:
+                await self.scan_projects("schedule")
+                await self.index_files("schedule")
+            except Exception as e:
+                self.log.emit("error", f"scheduled re-index failed: {e}", ok=False,
+                              trigger="schedule")
+            await asyncio.sleep(self.cfg.reindex_hours * 3600)
+
+    async def scan_projects(self, trigger: str = "you") -> list[dict]:
+        run = self.log.new_run(trigger, "project scan")
+        self.log.emit("tool_call", "projects.scan", run_id=run, trigger=trigger,
+                      roots=self.cfg.file_roots)
+        repos = await asyncio.to_thread(find_repos, self.cfg.file_roots, self.cfg.home_repos)
+        out = []
+        for r in repos:
+            info = await asyncio.to_thread(scan_repo, r)
+            self.memory.upsert_project(info)
+            out.append(info)
+        self.memory.remove_missing_projects({str(r) for r in repos})
+        self.log.emit("tool_result", f"{len(out)} repos found", run_id=run, trigger=trigger,
+                      repos=[o["name"] for o in out])
+        return out
+
+    async def index_files(self, trigger: str = "you", full: bool = False,
+                          progress=None) -> dict:
+        if self._index_lock.locked():
+            return {"busy": True}
+        async with self._index_lock:
+            run = self.log.new_run(trigger, "file index")
+            self.log.emit("tool_call", f"files.index{' --full' if full else ''}", run_id=run,
+                          trigger=trigger)
+            loop = asyncio.get_running_loop()
+
+            def prog(msg: str) -> None:
+                if progress:
+                    asyncio.run_coroutine_threadsafe(progress(msg), loop)
+
+            res = await asyncio.to_thread(self.files.index, full, prog)
+            self.log.emit("tool_result", f"indexed {res['indexed']} files, {res['chunks']} chunks,"
+                          f" removed {res['removed']} ({res['seconds']}s)"
+                          + ("" if res["embeddings"] else ", keyword-only"),
+                          run_id=run, trigger=trigger, **res)
+            return res
 
     async def _daily_prune(self) -> None:
         while True:
@@ -212,6 +270,79 @@ class Daemon:
             return
         self.log.emit("notify", f'phone push: "{msg[:60]}"', trigger="you", channel="ntfy")
         await send({"type": "ok"})
+
+    # ---- memory / projects / files ------------------------------------
+
+    async def _m_memory(self, params, send, reader) -> None:
+        action = params.get("action", "list")
+        try:
+            if action == "add":
+                fid = self.memory.add_fact(params["kind"], params["text"])
+                self.log.emit("file_write", f"memory: added {params['kind']} #{fid}",
+                              trigger="you", target="memory.facts")
+            elif action == "edit":
+                if not self.memory.edit_fact(int(params["id"]), params["text"]):
+                    raise ValueError("no such fact")
+                self.log.emit("file_write", f"memory: edited #{params['id']}", trigger="you",
+                              target="memory.facts")
+            elif action == "remove":
+                if not self.memory.remove_fact(int(params["id"])):
+                    raise ValueError("no such fact")
+                self.log.emit("file_write", f"memory: removed #{params['id']}", trigger="you",
+                              target="memory.facts")
+            elif action == "forget_summary":
+                if not self.memory.remove_summary(int(params["id"])):
+                    raise ValueError("no such summary")
+        except (KeyError, ValueError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "memory", "facts": self.memory.facts(),
+                    "summaries": self.memory.summaries(20), "kinds": list(KINDS)})
+
+    async def _m_chat_end(self, params, send, reader) -> None:
+        text = await self.agent.summarize(params.get("messages") or [])
+        await send({"type": "ok", "summary": text})
+
+    async def _m_projects(self, params, send, reader) -> None:
+        if params.get("scan") or not self.memory.projects():
+            await self.scan_projects()
+        await send({"type": "projects", "projects": self.memory.projects()})
+
+    async def _m_project_show(self, params, send, reader) -> None:
+        hits = self.memory.find_projects(params.get("name", ""))
+        exact = [p for p in hits if p["name"].lower() == params.get("name", "").lower()]
+        if not (exact or hits):
+            await send({"type": "error", "message": "no project by that name (buddy projects --scan)"})
+            return
+        p = (exact or hits)[0]
+        d = await asyncio.to_thread(project_detail, Path(p["path"]))
+        await send({"type": "project", "project": p, "detail": d})
+
+    async def _m_files_index(self, params, send, reader) -> None:
+        async def progress(msg: str) -> None:
+            await send({"type": "progress", "message": msg})
+
+        res = await self.index_files("you", bool(params.get("full")), progress)
+        if res.get("busy"):
+            await send({"type": "error", "message": "an index run is already going"})
+            return
+        await send({"type": "done", "result": res})
+
+    async def _m_files_search(self, params, send, reader) -> None:
+        q = str(params.get("query", ""))
+        run = self.log.new_run("you", f"file search: {q[:40]}")
+        self.log.emit("tool_call", f'files.search  "{q[:60]}"', run_id=run, trigger="you",
+                      tool="files.search")
+        hits = await asyncio.to_thread(self.files.search, q, int(params.get("k", 8)))
+        self.log.emit("tool_result", f"{len(hits)} matches", run_id=run, trigger="you",
+                      paths=[h["path"] for h in hits])
+        await send({"type": "hits", "hits": hits})
+
+    async def _m_files_status(self, params, send, reader) -> None:
+        st = self.files.stats()
+        st["embeddings"] = await asyncio.to_thread(self.files.embeddings_available)
+        st["embed_model"] = self.cfg.embed_model
+        await send({"type": "files", **st})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})
