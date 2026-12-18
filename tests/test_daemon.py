@@ -4,6 +4,8 @@ import asyncio
 
 from buddy import client, config
 from buddy.daemon import Daemon
+from buddy.keys import KeyStore
+from tests.fakes import DictBackend
 from buddy.llm import CallStats, ModelError
 
 
@@ -29,7 +31,9 @@ class FakeModel:
 
 def run_with_daemon(fn, fail=False):
     async def main():
-        d = Daemon(config.load(), model_factory=lambda c: FakeModel(fail))
+        config.ensure_home()
+        d = Daemon(config.load(), clients={"ollama": FakeModel(fail)},
+                   keys=KeyStore(config.db_path(), DictBackend()))
         await d.start()
         try:
             return await fn()
@@ -43,7 +47,7 @@ def test_ping_and_status():
     async def fn():
         assert await client.is_running()
         st = await client.call("status")
-        assert st["model"] == "fake/echo"
+        assert st["privacy"] is False
 
     run_with_daemon(fn)
 
@@ -71,8 +75,8 @@ def test_chat_streams_and_logs():
         assert done["type"] == "done" and done["text"] == "hello there"
         log = await client.call("log", {"run": done["run_id"]})
         types = [e["type"] for e in log["events"]]
-        assert types == ["user_input", "model_call"]
-        assert log["events"][1]["data"]["output_tokens"] == 2
+        assert types == ["user_input", "plan", "model_call"]
+        assert log["events"][2]["data"]["output_tokens"] == 2
 
     run_with_daemon(fn)
 
@@ -83,7 +87,7 @@ def test_chat_model_error_is_logged():
             "chat", {"messages": [{"role": "user", "content": "hi"}]})]
         assert msgs[-1]["type"] == "error"
         log = await client.call("log", {"type": "error"})
-        assert log["events"][0]["summary"] == "model is down"
+        assert "model is down" in log["events"][-1]["summary"]
 
     run_with_daemon(fn, fail=True)
 
@@ -104,6 +108,6 @@ def test_watch_receives_live_events():
         async for _ in client.stream("chat", {"messages": [{"role": "user", "content": "yo"}]}):
             pass
         await asyncio.wait_for(task, 5)
-        assert [e["type"] for e in got] == ["user_input", "model_call"]
+        assert [e["type"] for e in got] == ["user_input", "plan", "model_call"]
 
     run_with_daemon(fn)

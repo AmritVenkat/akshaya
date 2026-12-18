@@ -4,8 +4,8 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 1 of 7 (Foundation).** Daemon, event logger, `buddy watch`, `buddy chat`
-> on a local model, phone alerts, and the cloud watcher work today.
+> **Status: Phase 2 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
+> key pool in the OS keyring, and the Groq/Gemini/Ollama router work today.
 
 ## Architecture
 
@@ -59,6 +59,33 @@ buddy notify test                # push to your phone
 
 Inside chat: `/verbose quiet|normal|debug`, `/clear`, `/quit`.
 
+## Keys and the model router
+
+```powershell
+buddy keys add groq --label groq1 --note "daily chat"   # paste the key; input is hidden
+buddy keys add gemini --label gem1
+buddy keys add tavily
+buddy keys list        # labels, status, tokens used today (never the secrets)
+buddy keys test        # one tiny real request per key
+buddy keys remove groq groq1
+buddy privacy on|off   # on = everything stays on the local model
+```
+
+Keys are stored in Windows Credential Manager (service `buddy-agent`). The router in
+`~/.buddy/config.toml` decides which model handles which task:
+
+| task | default route |
+|---|---|
+| chat | groq → gemini → ollama |
+| quick | groq-fast → ollama |
+| long (or chat over 30k chars) | gemini → groq → ollama |
+| classify | ollama → groq-fast |
+| private | ollama |
+
+Within a provider, the least-used key goes first. A rate-limited key (429) cools down
+and the next key is tried; a rejected key (401/403) is disabled. When a provider hits
+its daily token budget (`[budgets]`) it is skipped. Ollama is always the last resort.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -93,7 +120,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 ## Roadmap
 
 1. ✅ Foundation: daemon, event logger, `buddy watch`, `buddy chat` with a local model
-2. Router and keys: Groq, Gemini, key pool, usage budgets
+2. ✅ Router and keys: Groq, Gemini, key pool, usage budgets
 3. Memory and files: profile, repo scanner, file search
 4. Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. Scout and approvals: hackathon flow and the Inbox

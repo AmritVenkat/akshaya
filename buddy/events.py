@@ -173,6 +173,16 @@ class EventLog:
             })
         return out
 
+    def tokens_today(self) -> dict[tuple[str, str], int]:
+        """(provider, key_label) -> tokens used since local midnight."""
+        sql = ("SELECT json_extract(data,'$.provider') p, json_extract(data,'$.key_label') k,"
+               " SUM(COALESCE(json_extract(data,'$.prompt_tokens'),0)"
+               " + COALESCE(json_extract(data,'$.output_tokens'),0)) n"
+               " FROM events WHERE type='model_call' AND t >= ? GROUP BY p, k")
+        with self._lock:
+            rows = self._db.execute(sql, (parse_since("today"),)).fetchall()
+        return {(r["p"], r["k"]): int(r["n"] or 0) for r in rows}
+
     def prune(self, retention_days: int) -> int:
         """Delete events and JSONL files older than retention_days. Returns rows deleted."""
         cutoff = time.time() - retention_days * 86400

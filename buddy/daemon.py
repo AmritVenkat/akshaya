@@ -14,23 +14,25 @@ import json
 import os
 import secrets
 import time
-from typing import Callable
 
 from buddy import __version__, config
 from buddy.agent import Agent
 from buddy.events import EventLog
-from buddy.llm import ChatModel, OllamaChat
+from buddy.keys import KeyStore
+from buddy.router import Router
 
 MAX_LINE = 16 * 1024 * 1024
 HEARTBEAT_S = 15
 
 
 class Daemon:
-    def __init__(self, cfg: config.Config, model_factory: Callable[[config.Config], ChatModel] | None = None):
+    def __init__(self, cfg: config.Config, clients: dict | None = None,
+                 keys: KeyStore | None = None):
         self.cfg = cfg
         self.log = EventLog(config.db_path(), config.logs_dir())
-        model = (model_factory or (lambda c: OllamaChat(c.ollama_url, c.local_model)))(cfg)
-        self.agent = Agent(self.log, model)
+        self.keys = keys or KeyStore(config.db_path())
+        self.router = Router(cfg, self.log, self.keys, clients)
+        self.agent = Agent(self.log, self.router)
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
         self._server: asyncio.base_events.Server | None = None
@@ -74,6 +76,7 @@ class Daemon:
         except (OSError, ValueError):
             pass
         self.log.close()
+        self.keys.close()
 
     def stop(self) -> None:
         self._stop.set()
@@ -138,7 +141,11 @@ class Daemon:
             "version": __version__,
             "pid": os.getpid(),
             "uptime_s": round(time.time() - self.started),
-            "model": f"{self.agent.model.provider}/{self.agent.model.model}",
+            "routes": {k: v for k, v in self.cfg.routes.items()},
+            "privacy": self.router.privacy,
+            "keys": {p: sum(1 for k in self.keys.list(p) if k.available)
+                     for p in ("groq", "gemini", "tavily", "brave", "github")},
+            "local_model": self.cfg.local_model,
             "home": str(config.home()),
         })
 
@@ -149,7 +156,18 @@ class Daemon:
             return
         clean = [{"role": m["role"], "content": str(m.get("content", ""))}
                  for m in messages if m.get("role") in ("user", "assistant")]
-        await self.agent.chat(clean, params.get("trigger", "you"), send)
+        task = params.get("task", "chat")
+        if task not in self.cfg.routes:
+            task = "chat"
+        await self.agent.chat(clean, params.get("trigger", "you"), send, task=task)
+
+    async def _m_privacy(self, params, send, reader) -> None:
+        if "on" in params:
+            self.router.set_privacy(bool(params["on"]))
+            self.log.emit("system", f"privacy mode {'ON: local only' if self.router.privacy else 'off'}",
+                          trigger="you")
+        await send({"type": "privacy", "on": self.router.privacy,
+                    "forced_by_config": self.cfg.privacy})
 
     async def _m_watch(self, params, send, reader) -> None:
         types = set(params.get("types") or [])

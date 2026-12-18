@@ -1,16 +1,16 @@
-"""The agent loop. Phase 1: plain chat with the local model, fully logged.
+"""The agent loop. Phase 2: chat through the router, fully logged.
 
-Later phases add tools, the router, memory and approvals here.
+Later phases add tools, memory and approvals here.
 """
 
 from __future__ import annotations
 
-import time
 from datetime import datetime
 from typing import Awaitable, Callable
 
 from buddy.events import EventLog
-from buddy.llm import ChatModel, ModelError
+from buddy.llm import ModelError
+from buddy.router import Router
 
 Send = Callable[[dict], Awaitable[None]]
 
@@ -22,11 +22,12 @@ feature will do it once it is built."""
 
 
 class Agent:
-    def __init__(self, log: EventLog, model: ChatModel):
+    def __init__(self, log: EventLog, router: Router):
         self.log = log
-        self.model = model
+        self.router = router
 
-    async def chat(self, messages: list[dict], trigger: str, send: Send) -> int:
+    async def chat(self, messages: list[dict], trigger: str, send: Send,
+                   task: str = "chat") -> int:
         """Answer the last user message. Streams text and events through `send`."""
         user_text = messages[-1]["content"] if messages else ""
         run_id = self.log.new_run(trigger, f"chat: {user_text[:60]}")
@@ -42,26 +43,25 @@ class Agent:
         full += messages[-20:]  # Phase 3 replaces this with rolling summaries
 
         answer: list[str] = []
-        started = time.perf_counter()
         try:
-            async for piece in self.model.stream(full):
+            async for piece in self.router.stream(task, full, emit):
                 answer.append(piece)
                 await send({"type": "chunk", "text": piece})
         except ModelError as e:
-            await emit("error", str(e), ok=False, provider=self.model.provider,
-                       model=self.model.model)
+            await emit("error", str(e), ok=False)
             await send({"type": "error", "message": str(e), "run_id": run_id})
             return run_id
 
-        st = self.model.last_stats
+        st = self.router.last_stats
         await emit(
             "model_call",
-            f"{st.provider}/{st.model}  task=chat  tokens={_k(st.total_tokens)}"
-            f"  {st.duration_s or time.perf_counter() - started:.1f}s",
+            f"{st.provider}/{st.model}  key={self.router.last_key_label}  task={task}"
+            f"  tokens={_k(st.total_tokens)}{'~' if st.extra.get('estimated') else ''}"
+            f"  {st.duration_s:.1f}s",
             provider=st.provider,
             model=st.model,
-            key_label="local",
-            task="chat",
+            key_label=self.router.last_key_label,
+            task=task,
             prompt_tokens=st.prompt_tokens,
             output_tokens=st.output_tokens,
             duration_s=round(st.duration_s, 3),

@@ -84,8 +84,12 @@ def daemon_status() -> int:
     up = st["uptime_s"]
     console.print(f"[green]● Buddy is running[/]  v{st['version']}  pid {st['pid']}  "
                   f"up {up // 3600}h {up % 3600 // 60}m")
-    console.print(f"  model: {st['model']}")
-    console.print(f"  data:  {st['home']}")
+    console.print(f"  local model: {st['local_model']}")
+    keys = "  ".join(f"{p}:{n}" for p, n in st["keys"].items())
+    console.print(f"  usable keys: {keys}")
+    console.print(f"  chat route:  {' → '.join(st['routes'].get('chat', []))}")
+    console.print(f"  privacy:     {'[bold yellow]ON (local only)[/]' if st['privacy'] else 'off'}")
+    console.print(f"  data:        {st['home']}")
     return 0
 
 
@@ -281,6 +285,115 @@ def notify_cmd(message: str) -> int:
     return 0
 
 
+# ---- keys / privacy -------------------------------------------------------
+
+def _keystore():
+    from buddy.keys import KeyStore
+
+    config.ensure_home()
+    return KeyStore(config.db_path())
+
+
+def keys_add(provider: str, label: str | None, note: str) -> int:
+    import getpass
+
+    from buddy.keys import PROVIDERS
+
+    provider = provider.lower()
+    if provider not in PROVIDERS:
+        err.print(f"[red]Unknown provider.[/] Use one of: {', '.join(PROVIDERS)}")
+        return 1
+    ks = _keystore()
+    if not label:
+        n = len(ks.list(provider)) + 1
+        label = f"{provider}{n}"
+    console.print(f"Adding [bold]{provider}[/] key as [bold]{label}[/]. "
+                  "Paste it and press Enter (nothing will show):")
+    secret = getpass.getpass("key: ").strip()
+    if not secret:
+        err.print("[red]No key entered.[/]")
+        return 1
+    ks.add(provider, label, secret, note)
+    ks.close()
+    console.print(f"[green]✔ Saved to Windows Credential Manager as buddy-agent / {provider}:{label}[/]")
+    console.print(f"  Check it: [bold]buddy keys test {provider} {label}[/]")
+    return 0
+
+
+def keys_list() -> int:
+    import time as _t
+
+    from buddy.events import EventLog
+
+    ks = _keystore()
+    log = EventLog(config.db_path(), config.logs_dir())
+    used = log.tokens_today()
+    table = Table(title="Buddy keys (labels only, secrets stay in the keyring)")
+    for col in ("provider", "label", "status", "tokens today", "note"):
+        table.add_column(col, justify="right" if col == "tokens today" else "left")
+    for k in ks.list():
+        if k.disabled:
+            status = f"[red]disabled[/] {k.last_error}"
+        elif k.cooldown_until > _t.time():
+            status = f"[yellow]cooling {int(k.cooldown_until - _t.time())}s[/]"
+        else:
+            status = "[green]ok[/]"
+        table.add_row(k.provider, k.label, status, f"{used.get((k.provider, k.label), 0):,}", k.note)
+    console.print(table if ks.list() else "[dim]No keys yet. Add one: buddy keys add groq[/]")
+    ks.close()
+    log.close()
+    return 0
+
+
+def keys_remove(provider: str, label: str) -> int:
+    ks = _keystore()
+    ok = ks.remove(provider, label)
+    ks.close()
+    console.print("[green]✔ Removed.[/]" if ok else "[yellow]No such key.[/]")
+    return 0 if ok else 1
+
+
+def keys_test(provider: str | None, label: str | None) -> int:
+    from buddy.keytest import check_key
+
+    cfg = config.load()
+    ks = _keystore()
+    keys = [k for k in ks.list(provider) if not label or k.label == label]
+    if not keys:
+        console.print("[dim]No matching keys.[/]")
+        return 1
+    bad = 0
+    for k in keys:
+        secret = ks.secret(k.provider, k.label)
+        if not secret:
+            ok, why = False, "secret missing from keyring"
+        else:
+            with console.status(f"testing {k.provider}:{k.label}…"):
+                ok, why = check_key(k.provider, secret, cfg)
+        if ok:
+            ks.mark_ok(k.provider, k.label)
+        bad += not ok
+        mark = "[green]✔[/]" if ok else "[red]✖[/]"
+        console.print(f"{mark} {k.provider}:{k.label}  {why}")
+    ks.close()
+    return 1 if bad else 0
+
+
+def privacy_cmd(action: str) -> int:
+    params = {} if action == "status" else {"on": action == "on"}
+    try:
+        msg = asyncio.run(client.call("privacy", params))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+    if msg["on"]:
+        extra = " (forced by config.toml)" if msg.get("forced_by_config") else ""
+        console.print(f"[bold yellow]🔒 Privacy mode ON[/]: everything stays on the local model{extra}.")
+    else:
+        console.print("Privacy mode off: cloud models allowed by the router.")
+    return 0
+
+
 # ---- entry ----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -289,6 +402,23 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="set up ~/.buddy and check Ollama")
+
+    k = sub.add_parser("keys", help="add, list, test or remove API keys")
+    ksub = k.add_subparsers(dest="keys_action", required=True)
+    ka = ksub.add_parser("add", help="store a key in the OS keyring (you paste it, hidden)")
+    ka.add_argument("provider", help="groq, gemini, tavily, brave or github")
+    ka.add_argument("--label", help="name for this key, e.g. personal or groq2")
+    ka.add_argument("--note", default="", help="what this key is reserved for")
+    ksub.add_parser("list", help="show keys (labels only) and today's usage")
+    kr = ksub.add_parser("remove", help="delete a key from the keyring")
+    kr.add_argument("provider")
+    kr.add_argument("label")
+    kt = ksub.add_parser("test", help="make one tiny real request per key")
+    kt.add_argument("provider", nargs="?")
+    kt.add_argument("label", nargs="?")
+
+    pv = sub.add_parser("privacy", help="force everything onto the local model")
+    pv.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
     d = sub.add_parser("daemon", help="start, stop or check the background service")
     d.add_argument("action", choices=["start", "stop", "status", "restart", "run"])
@@ -326,6 +456,17 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "init":
         return init_cmd()
+    if args.cmd == "keys":
+        a = args.keys_action
+        if a == "add":
+            return keys_add(args.provider, args.label, args.note)
+        if a == "list":
+            return keys_list()
+        if a == "remove":
+            return keys_remove(args.provider, args.label)
+        return keys_test(args.provider, args.label)
+    if args.cmd == "privacy":
+        return privacy_cmd(args.action)
     if args.cmd == "daemon":
         if args.action == "run":
             from buddy.daemon import run_foreground

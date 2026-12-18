@@ -19,6 +19,29 @@ DEFAULT_CONFIG = """\
 [models]
 ollama_url = "http://127.0.0.1:11434"
 local = "llama3.2:3b"
+groq = "llama-3.3-70b-versatile"
+groq_fast = "llama-3.1-8b-instant"
+gemini = "gemini-2.5-flash"
+
+[router]
+# Which models handle which task, tried in order. Ollama (local) is always the last resort.
+# Routes: groq, groq-fast, gemini, ollama
+chat = ["groq", "gemini", "ollama"]
+quick = ["groq-fast", "ollama"]
+long = ["gemini", "groq", "ollama"]
+classify = ["ollama", "groq-fast"]
+private = ["ollama"]
+# Messages longer than this many characters switch chat to the "long" route.
+long_context_chars = 30000
+
+[budgets]
+# Max tokens per provider per day (all keys together). 0 = no limit.
+groq = 400000
+gemini = 1000000
+
+[privacy]
+# true = everything stays on the local model. Toggle at runtime: buddy privacy on|off
+mode = false
 
 [logs]
 # quiet = answers only, normal = tool calls, debug = full model input/output (secrets redacted)
@@ -70,7 +93,24 @@ class Config:
     ntfy_server: str = "https://ntfy.sh"
     ntfy_topic: str = ""
     port: int = 0
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_fast_model: str = "llama-3.1-8b-instant"
+    gemini_model: str = "gemini-2.5-flash"
+    routes: dict = field(default_factory=lambda: dict(DEFAULT_ROUTES))
+    long_context_chars: int = 30000
+    budgets: dict = field(default_factory=lambda: dict(DEFAULT_BUDGETS))
+    privacy: bool = False
     raw: dict = field(default_factory=dict)
+
+
+DEFAULT_ROUTES = {
+    "chat": ["groq", "gemini", "ollama"],
+    "quick": ["groq-fast", "ollama"],
+    "long": ["gemini", "groq", "ollama"],
+    "classify": ["ollama", "groq-fast"],
+    "private": ["ollama"],
+}
+DEFAULT_BUDGETS = {"groq": 400000, "gemini": 1000000}
 
 
 def ensure_home() -> Path:
@@ -79,6 +119,13 @@ def ensure_home() -> Path:
     logs_dir().mkdir(parents=True, exist_ok=True)
     if not config_path().exists():
         config_path().write_text(DEFAULT_CONFIG, encoding="utf-8")
+    else:
+        text = config_path().read_text(encoding="utf-8")
+        if "[router]" not in text:  # upgrade a Phase 1 config in place
+            start = DEFAULT_CONFIG.index("[router]")
+            end = DEFAULT_CONFIG.index("[logs]")
+            with open(config_path(), "a", encoding="utf-8") as f:
+                f.write("\n# ---- added by Buddy v0.2 ----\n" + DEFAULT_CONFIG[start:end])
     return h
 
 
@@ -90,7 +137,20 @@ def load() -> Config:
     lg = raw.get("logs", {})
     n = raw.get("notify", {})
     d = raw.get("daemon", {})
+    r = dict(raw.get("router", {}))
+    long_chars = int(r.pop("long_context_chars", 30000))
+    routes = dict(DEFAULT_ROUTES)
+    routes.update({k: list(v) for k, v in r.items() if isinstance(v, list)})
+    budgets = dict(DEFAULT_BUDGETS)
+    budgets.update({k: int(v) for k, v in raw.get("budgets", {}).items()})
     return Config(
+        groq_model=m.get("groq", Config.groq_model),
+        groq_fast_model=m.get("groq_fast", Config.groq_fast_model),
+        gemini_model=m.get("gemini", Config.gemini_model),
+        routes=routes,
+        long_context_chars=long_chars,
+        budgets=budgets,
+        privacy=bool(raw.get("privacy", {}).get("mode", False)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),
