@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# Secrets: never commit these
+credentials.json
+token.json
+*.key
+.env
+.env.*
+
+# Local runtime data (Buddy keeps it in ~/.buddy, but just in case)
+.buddy/
+logs/
+*.sqlite3
+*.db
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

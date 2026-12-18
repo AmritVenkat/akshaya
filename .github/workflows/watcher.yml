@@ -1,0 +1,31 @@
+name: Buddy cloud watcher
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 minutes (UTC; GitHub may start it a few minutes late)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test push to my phone"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deadlines and push alerts
+        run: python3 watcher/check_deadlines.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+          WATCHER_TEST: ${{ inputs.test && '1' || '0' }}

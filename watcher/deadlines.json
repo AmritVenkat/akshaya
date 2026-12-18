@@ -1,0 +1,10 @@
+{
+  "updated_at": null,
+  "deadlines": [
+    {
+      "title": "Example: XYZ Hack submission",
+      "due": "2027-01-05T18:00:00+05:30",
+      "url": "https://example.com"
+    }
+  ]
+}
