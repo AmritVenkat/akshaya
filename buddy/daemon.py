@@ -33,6 +33,9 @@ class Daemon:
     def __init__(self, cfg: config.Config, clients: dict | None = None,
                  keys: KeyStore | None = None):
         self.cfg = cfg
+        from buddy.redact import add_secret
+
+        add_secret(cfg.ntfy_topic)
         self.log = EventLog(config.db_path(), config.logs_dir())
         self.keys = keys or KeyStore(config.db_path())
         self.router = Router(cfg, self.log, self.keys, clients)
@@ -57,6 +60,7 @@ class Daemon:
         tmp = config.state_path().with_suffix(".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         os.replace(tmp, config.state_path())
+        _owner_only(config.state_path())
         removed = self.log.prune(self.cfg.retention_days)
         self.log.emit("system", f"daemon started on 127.0.0.1:{port} (v{__version__})",
                       pid=os.getpid(), pruned_events=removed)
@@ -112,7 +116,9 @@ class Daemon:
         run = self.log.new_run(trigger, "project scan")
         self.log.emit("tool_call", "projects.scan", run_id=run, trigger=trigger,
                       roots=self.cfg.file_roots)
-        repos = await asyncio.to_thread(find_repos, self.cfg.file_roots, self.cfg.home_repos)
+        # Downloads holds unpacked archives from strangers: not a place for your projects.
+        roots = [r for r in self.cfg.file_roots if Path(r).name.lower() != "downloads"]
+        repos = await asyncio.to_thread(find_repos, roots, self.cfg.home_repos)
         out = []
         for r in repos:
             info = await asyncio.to_thread(scan_repo, r)
@@ -157,7 +163,10 @@ class Daemon:
             await writer.drain()
 
         try:
-            line = await reader.readline()
+            try:
+                line = await asyncio.wait_for(reader.readline(), 10)
+            except asyncio.TimeoutError:
+                return
             if not line:
                 return
             try:
@@ -265,8 +274,12 @@ class Daemon:
             await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic, msg,
                                     title=title)
         except Exception as e:
-            self.log.emit("notify", f"phone push failed: {e}", ok=False, trigger="you")
-            await send({"type": "error", "message": str(e)})
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            why = f"HTTP {status}" if status else type(e).__name__
+            if isinstance(e, ValueError):
+                why = str(e)
+            self.log.emit("notify", f"phone push failed: {why}", ok=False, trigger="you")
+            await send({"type": "error", "message": f"phone push failed: {why}"})
             return
         self.log.emit("notify", f'phone push: "{msg[:60]}"', trigger="you", channel="ntfy")
         await send({"type": "ok"})
@@ -347,6 +360,22 @@ class Daemon:
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})
         self.stop()
+
+
+def _owner_only(path: Path) -> None:
+    """Restrict the token file to the current user (Windows ACL / POSIX mode)."""
+    try:
+        if os.name == "nt":
+            import subprocess
+
+            user = os.environ.get("USERNAME", "")
+            if user:
+                subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                               capture_output=True, timeout=10, creationflags=0x08000000)
+        else:
+            os.chmod(path, 0o600)
+    except Exception:
+        pass
 
 
 def run_foreground() -> None:

@@ -110,6 +110,7 @@ class Memory:
     # ---- projects ------------------------------------------------------
 
     def upsert_project(self, p: dict) -> None:
+        p = {k: v for k, v in p.items() if k != "skipped"}
         with self._lock, self._db:
             self._db.execute(
                 "INSERT INTO projects (path, name, stack, branch, remote, last_commit_t,"

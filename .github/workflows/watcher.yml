@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check deadlines and push alerts
         run: python3 watcher/check_deadlines.py
         env:

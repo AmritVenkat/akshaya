@@ -391,28 +391,52 @@ def keys_import(path: str | None) -> int:
     except tomllib.TOMLDecodeError as e:
         err.print(f"[red]Can't read {f.name}:[/] {e}. Check the quotes around each key.")
         return 1
-    ks = _keystore()
-    added, skipped = [], []
+    todo, skipped = [], []
     for provider, entries in data.items():
         if provider not in PROVIDERS or not isinstance(entries, dict):
             skipped.append(provider)
             continue
         for label, secret in entries.items():
             if isinstance(secret, str) and secret.strip():
-                ks.add(provider, label, secret.strip(), note="imported")
-                added.append(f"{provider}:{label}")
-    ks.close()
-    if not added:
+                if ":" in label or not label:
+                    err.print(f"[red]Bad label {label!r} in [{provider}]: no ':' allowed.[/] "
+                              "Nothing was imported.")
+                    return 1
+                todo.append((provider, label, secret.strip()))
+    if not todo:
         console.print("[yellow]No keys filled in yet.[/] The file was left in place.")
         return 1
-    # overwrite then delete, so the plain-text keys don't linger on disk
-    f.write_text("#" * len(f.read_text(encoding="utf-8-sig")), encoding="utf-8")
-    f.unlink()
+    ks = _keystore()
+    backend = type(getattr(ks.backend, "get_keyring", lambda: ks.backend)()).__name__
+    if os.name == "nt" and "WinVault" not in backend and "Dict" not in backend:
+        err.print(f"[red]Keyring backend is {backend}, not Windows Credential Manager.[/] "
+                  "Refusing to import.")
+        ks.close()
+        return 1
+    added = []
+    try:
+        for provider, label, secret in todo:
+            ks.add(provider, label, secret, note="imported")
+            added.append(f"{provider}:{label}")
+    finally:
+        ks.close()
+        # overwrite then delete, so the plain-text keys don't linger on disk
+        try:
+            f.write_text("#" * len(f.read_text(encoding="utf-8-sig")), encoding="utf-8")
+        except OSError:
+            pass
+        try:
+            f.unlink(missing_ok=True)
+        except OSError as e:
+            err.print(f"[red]Could not delete {f}: {e}. Delete it by hand now.[/]")
     console.print(f"[green]✔ Imported {len(added)} keys into Windows Credential Manager:[/] "
                   + ", ".join(added))
     if skipped:
         console.print(f"[yellow]Skipped unknown sections:[/] {', '.join(skipped)}")
-    console.print(f"[green]✔ Deleted {f}[/]. Now run: [bold]buddy keys test[/]")
+    if not f.exists():
+        console.print(f"[green]✔ Deleted {f}[/]. Now run: [bold]buddy keys test[/]")
+    console.print("[dim]If your editor keeps backups or unsaved tabs (Notepad, VS Code), "
+                  "close that tab without saving.[/]")
     return 0
 
 

@@ -20,13 +20,11 @@ def send_ntfy(
 ) -> None:
     if not topic:
         raise ValueError("No ntfy topic set. Add ntfy_topic under [notify] in ~/.buddy/config.toml")
-    headers = {"Title": title, "Priority": priority, "Tags": tags}
+    # JSON API: the topic travels in the body, never in a URL that could end up in an error
+    body: dict = {"topic": topic, "title": title, "message": message,
+                  "priority": {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}
+                  .get(priority, 3), "tags": [t for t in tags.split(",") if t]}
     if click:
-        headers["Click"] = click
-    r = httpx.post(
-        f"{server.rstrip('/')}/{topic}",
-        content=message.encode("utf-8"),
-        headers=headers,
-        timeout=15,
-    )
+        body["click"] = click
+    r = httpx.post(server.rstrip("/"), json=body, timeout=15)
     r.raise_for_status()

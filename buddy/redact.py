@@ -12,6 +12,14 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"), "[REDACTED:github]"),
     (re.compile(r"\btvly-[A-Za-z0-9\-_]{16,}"), "[REDACTED:tavily]"),
     (re.compile(r"\bsk-[A-Za-z0-9\-_]{20,}"), "[REDACTED:key]"),
+    (re.compile(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}"), "[REDACTED:stripe]"),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:aws]"),
+    (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "[REDACTED:slack]"),
+    (re.compile(r"\bhf_[A-Za-z0-9]{30,}"), "[REDACTED:huggingface]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+     "[REDACTED:jwt]"),
+    (re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"), "[REDACTED:telegram]"),
+    (re.compile(r"\bnpm_[A-Za-z0-9]{30,}"), "[REDACTED:npm]"),
     (re.compile(r"\bAQ\.[0-9A-Za-z\-_]{30,}"), "[REDACTED:google]"),
     (re.compile(r"\bGOCSPX-[0-9A-Za-z\-_]{20,}"), "[REDACTED:google-client-secret]"),
     (re.compile(r"\bbsk_(?:live|test)_[0-9A-Za-z\-_]{20,}"), "[REDACTED:brave]"),
@@ -31,9 +39,21 @@ _SENSITIVE_KEYS = re.compile(
 )
 
 
+_RUNTIME: set[str] = set()
+
+
+def add_secret(value: str) -> None:
+    """Redact this exact value everywhere from now on (e.g. the ntfy topic)."""
+    if value and len(value) >= 6:
+        _RUNTIME.add(value)
+
+
 def redact(text: str) -> str:
     for pattern, repl in _PATTERNS:
         text = pattern.sub(repl, text)
+    for value in _RUNTIME:
+        if value in text:
+            text = text.replace(value, "[REDACTED:secret]")
     return text
 
 

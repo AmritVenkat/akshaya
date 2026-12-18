@@ -6,6 +6,7 @@ Reads only git metadata, file names and README text. It never runs project code.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -41,12 +42,78 @@ PKG_HINTS = {  # dependency name -> label, read from package.json / requirements
 
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
+# A repo's own .git/config can make git run programs (fsmonitor, hooks, filters, gpg...).
+# Repos unpacked from a zip keep that config, so Buddy refuses repos that set any of these
+# and also overrides the dangerous settings on every call.
+DANGEROUS_CONFIG = re.compile(
+    r"^(filter\.|include\.|includeif\.|core\.(fsmonitor|hookspath|pager|editor|sshcommand|"
+    r"attributesfile|gitproxy|askpass)|gpg\.|diff\..*\.(textconv|command)|diff\.external|"
+    r"credential\.|uploadpack\.|protocol\.)", re.I)
+
+_EMPTY_HOOKS = Path(os.environ.get("TEMP", "/tmp")) / "buddy-empty-hooks"
+
+SAFE_ARGS = [
+    "--no-pager", "--no-optional-locks",
+    "-c", "core.fsmonitor=false",
+    "-c", "core.untrackedCache=false",
+    "-c", "log.showSignature=false",
+    "-c", "core.pager=cat",
+    "-c", "diff.external=",
+]
+
+
+def _git_dir(path: Path) -> Path | None:
+    g = path / ".git"
+    if g.is_dir():
+        return g
+    if g.is_file():  # worktree / submodule: "gitdir: <path>"
+        try:
+            line = g.read_text(encoding="utf-8", errors="ignore").strip()
+        except OSError:
+            return None
+        if line.startswith("gitdir:"):
+            target = Path(line[7:].strip())
+            return target if target.is_absolute() else (path / target).resolve()
+    return None
+
+
+def repo_config_is_safe(path: Path) -> tuple[bool, str]:
+    """Read the repo's config file as plain text (git config --file runs nothing)."""
+    gd = _git_dir(path)
+    if gd is None:
+        return False, "no git dir"
+    files = [gd / "config", gd / "config.worktree"]
+    common = gd / "commondir"
+    if common.exists():
+        try:
+            files.append((gd / common.read_text(encoding="utf-8").strip()).resolve() / "config")
+        except OSError:
+            pass
+    for cfg in files:
+        if not cfg.exists():
+            continue
+        try:
+            r = subprocess.run(["git", "config", "--file", str(cfg), "--name-only", "--list"],
+                               capture_output=True, text=True, timeout=10,
+                               creationflags=_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            return False, "could not read config"
+        if r.returncode != 0:
+            return False, "unreadable config"
+        for key in r.stdout.splitlines():
+            if DANGEROUS_CONFIG.match(key.strip()):
+                return False, f"repo config sets {key.strip()}"
+    return True, ""
+
 
 def _git(path: Path, *args: str, timeout: float = 15) -> str:
+    _EMPTY_HOOKS.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}
+    cmd = ["git", *SAFE_ARGS, "-c", f"core.hooksPath={_EMPTY_HOOKS}", "-C", str(path), *args]
     try:
-        r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout,
-                           creationflags=_NO_WINDOW)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, creationflags=_NO_WINDOW, env=env)
         return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -93,6 +160,11 @@ def detect_stack(path: Path) -> list[str]:
 
 
 def scan_repo(path: Path) -> dict:
+    ok, why = repo_config_is_safe(path)
+    if not ok:
+        return {"path": str(path), "name": path.name, "stack": [], "branch": "",
+                "remote": "", "last_commit_t": 0.0, "last_commit_msg": f"[skipped: {why}]",
+                "commits": 0, "dirty": 0, "todos": 0, "readme": "", "skipped": why}
     log = _git(path, "log", "-1", "--format=%ct%x1f%s")
     t, msg = (log.split("\x1f", 1) + [""])[:2] if log else ("0", "")
     status = _git(path, "status", "--porcelain")
@@ -126,6 +198,10 @@ def scan_repo(path: Path) -> dict:
 
 def project_detail(path: Path, max_todos: int = 15) -> dict:
     """Deeper look for 'what's left in X?': recent commits, branches, TODO lines."""
+    ok, why = repo_config_is_safe(path)
+    if not ok:
+        return {"recent_commits": [], "branches": [], "uncommitted": [], "todos": [],
+                "todo_total": 0, "skipped": why}
     commits = _git(path, "log", "-8", "--format=%cr%x1f%s").splitlines()
     branches = _git(path, "branch", "--format=%(refname:short)%x1f%(committerdate:relative)")
     todo_lines = _git(path, "grep", "-I", "-n", "-E", r"\b(TODO|FIXME)\b").splitlines()

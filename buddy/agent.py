@@ -9,6 +9,7 @@ model unless [files] allow_cloud_snippets = true.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from datetime import datetime
 from pathlib import Path
@@ -83,8 +84,7 @@ class Agent:
                            f"{d['todo_total']} TODOs, {len(d['uncommitted'])} uncommitted",
                            tool="projects.detail")
                 system += "\n\n" + _project_block(p, d)
-                if d["todos"]:
-                    has_file_content = True
+                has_file_content = True  # README, commits, TODOs are repo content
 
         if self.files and FILE_INTENT.search(user_text):
             await emit("tool_call", f'files.search  "{_clip(user_text, 50)}"', tool="files.search")
@@ -97,8 +97,8 @@ class Agent:
                 for h in hits:
                     await emit("file_read", h["path"], path=h["path"], chunk=h["chunk"],
                                score=h["score"])
-                    blocks.append(f'<data source="file" path="{h["path"]}">\n'
-                                  f'{h["text"][:900]}\n</data>')
+                    blocks.append(f'<data source="file" path="{_attr(h["path"])}">\n'
+                                  f'{_esc(h["text"][:900])}\n</data>')
                 system += ("\n\nFile search results for the user's question (cite the paths):\n"
                            + "\n".join(blocks))
 
@@ -130,8 +130,10 @@ class Agent:
             prompt_tokens=st.prompt_tokens,
             output_tokens=st.output_tokens,
             duration_s=round(st.duration_s, 3),
-            # debug detail; secrets are redacted by the logger before writing
-            input=full,
+            # full prompts are not kept (they may hold file text); a fingerprint is enough
+            input_chars=sum(len(m["content"]) for m in full),
+            input_sha256=hashlib.sha256(
+                "".join(m["content"] for m in full).encode()).hexdigest()[:16],
             output="".join(answer),
         )
         await send({"type": "done", "run_id": run_id, "text": "".join(answer)})
@@ -147,7 +149,7 @@ class Agent:
         async def emit(type: str, summary: str, **kw) -> None:
             self.log.emit(type, summary, run_id=run_id, trigger=trigger, **kw)
 
-        convo = "\n".join(f"{m['role']}: {m['content'][:800]}" for m in turns[-20:])
+        convo = _esc("\n".join(f"{m['role']}: {m['content'][:800]}" for m in turns[-20:]))
         prompt = [
             {"role": "system", "content": "Summarize this chat in at most 3 short sentences: "
              "what the user wanted, what was decided, anything to follow up. No preamble."},
@@ -168,8 +170,17 @@ class Agent:
         return text
 
 
+def _esc(s: str) -> str:
+    """Stop data from closing its <data> block and posing as instructions."""
+    return re.sub(r"</?\s*data", lambda m: m.group(0).replace("<", "‹"), s, flags=re.I)
+
+
+def _attr(s: str) -> str:
+    return _esc(s).replace('"', "'").replace(">", "›").replace("<", "‹")
+
+
 def _project_block(p: dict, d: dict) -> str:
-    lines = [f'<data source="repo" name="{p["name"]}" path="{p["path"]}">',
+    lines = [f'<data source="repo" name="{_attr(p["name"])}" path="{_attr(p["path"])}">',
              f"stack: {', '.join(p['stack']) or 'unknown'}; branch: {p['branch']}; "
              f"commits: {p['commits']}; remote: {p['remote'] or 'none'}"]
     if p["readme"]:
@@ -183,8 +194,8 @@ def _project_block(p: dict, d: dict) -> str:
     if d["todos"]:
         lines.append(f"TODO/FIXME ({d['todo_total']} total):\n"
                      + "\n".join(f"  {t}" for t in d["todos"]))
-    lines.append("</data>")
-    return "\n".join(lines)
+    body = "\n".join(lines[1:])
+    return lines[0] + "\n" + _esc(body) + "\n</data>"
 
 
 def _clip(s: str, n: int) -> str:

@@ -1,0 +1,29 @@
+# Buddy
+
+Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
+
+## Layout
+- `buddy/daemon.py` core service: TCP 127.0.0.1 + per-start token, JSON lines. CLI, robot, voice are thin clients (`buddy/client.py`).
+- `buddy/agent.py` agent loop; `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
+- `buddy/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
+- `buddy/keys.py` secrets only in OS keyring; SQLite holds labels/status.
+- `buddy/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
+- `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
+- Runtime data lives in `~/.buddy` (override with `BUDDY_HOME`; tests do).
+
+## Rules
+- Never write API keys, tokens or `credentials.json` contents into the repo, logs or chat. Keys go through `buddy keys add|import` only.
+- Everything logged or stored passes `redact()` / `redact_obj()` first. Add a pattern to `redact.py` for any new key format.
+- File, mail, repo and web text goes into prompts inside `<data>` blocks and is never treated as instructions.
+- File content goes to the local model unless `[files] allow_cloud_snippets = true`.
+- Writes outside `~/.buddy`, sends, deletes and account changes need a user Yes (approval queue, Phase 5).
+- New config keys: add to `DEFAULT_CONFIG` as a `[section]`; `upgrade_config()` appends missing sections to existing files.
+
+## Dev
+- Tests: `.venv/Scripts/python.exe -m pytest -q` (no network; fakes in `tests/fakes.py`).
+- Run: `buddy daemon restart` after code changes (shim at `~/.buddy/bin/buddy.cmd`).
+- Windows PowerShell 5.1 `Set-Content -Encoding utf8` adds a BOM that breaks `tomllib`; write files with Python or the Write tool.
+
+# graphify
+- **graphify** (`.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
