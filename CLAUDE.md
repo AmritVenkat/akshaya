@@ -9,6 +9,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - `buddy/keys.py` secrets only in OS keyring; SQLite holds labels/status.
 - `buddy/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
 - `buddy/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval); `buddy/hub.py` caching + events; `cli_connectors.py` views.
+- `buddy/approvals.py` cards + decisions; `actions.py` plan/execute after Yes; `scout.py` hackathon pipeline; `search.py` Tavily/Brave; `phone.py` ntfy Yes/No buttons; scheduler lives in `daemon.py`.
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
 - Runtime data lives in `~/.buddy` (override with `BUDDY_HOME`; tests do).
 
@@ -17,7 +18,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - Everything logged or stored passes `redact()` / `redact_obj()` first. Add a pattern to `redact.py` for any new key format.
 - File, mail, repo and web text goes into prompts inside `<data>` blocks and is never treated as instructions.
 - File content goes to the local model unless `[files] allow_cloud_snippets = true`.
-- Writes outside `~/.buddy`, sends, deletes and account changes need a user Yes (approval queue, Phase 5).
+- Writes outside `~/.buddy`, sends, deletes and account changes go through `Approvals` cards; only `actions.execute` performs them, after a Yes.
 - New config keys: add to `DEFAULT_CONFIG` as a `[section]`; `upgrade_config()` appends missing sections to existing files.
 
 ## Dev

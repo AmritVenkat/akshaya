@@ -228,7 +228,142 @@ def brief_cmd(force: bool) -> int:
     return 0
 
 
+# ---- inbox / scout ------------------------------------------------------
+
+def _rpc(method: str, params: dict):
+    try:
+        msg = asyncio.run(client.call(method, params))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return None
+    if msg.get("type") == "error":
+        err.print(f"[red]✖ {msg['message']}[/]")
+        return None
+    return msg
+
+
+def _show_card(c: dict) -> None:
+    p = c["payload"]
+    kind_icon = {"hackathon": "🏆", "task": "✅", "event": "📅", "draft": "✉️"}.get(c["kind"], "📋")
+    score = f"  [dim]fit {c['score']:.0f}/10[/]" if c["kind"] == "hackathon" else ""
+    console.print(f"\n{kind_icon} [bold]#{c['id']} {c['title']}[/]{score}")
+    for label, key in (("deadline", "deadline"), ("due", "due"), ("theme", "theme"),
+                       ("mode", "mode"), ("where", "location"), ("prize", "prize"),
+                       ("why you", "why"), ("link", "url"), ("from", "source")):
+        if p.get(key):
+            console.print(f"   [dim]{label:>8}[/]  {p[key]}", markup=True)
+    console.print("   [dim]on Yes:[/]")
+    for s in c.get("plan", []):
+        console.print(f"     • {s}")
+
+
+def _decide(cid: int, yes: bool, dry: bool = False) -> int:
+    with console.status("Working on it…" if yes else "Noting that…"):
+        res = _rpc("decide", {"id": cid, "yes": yes, "dry_run": dry})
+    if res is None:
+        return 1
+    if res.get("dry_run"):
+        console.print(f"[bold]Dry run[/] for #{cid}, nothing changed. On Yes Buddy would:")
+        for s in res["plan"]:
+            console.print(f"  • {s}")
+        return 0
+    if not yes:
+        console.print(f"[dim]✖ #{cid} declined. It won't come back.[/]")
+        return 0
+    color = {"done": "green", "partial": "yellow", "failed": "red"}[res["status"]]
+    console.print(f"[{color}]● #{cid} {res['status']}[/]")
+    for part in res["result"].split("; "):
+        bad = part.startswith("FAILED")
+        console.print(f"  {'[red]✖[/]' if bad else '[green]✔[/]'} {part.replace('FAILED ', '')}")
+    return 0 if res["status"] != "failed" else 1
+
+
+def inbox_cmd(action: str | None, cid: int | None, dry: bool, show_all: bool) -> int:
+    if action in ("yes", "no"):
+        if cid is None:
+            err.print("[red]Usage:[/] buddy inbox yes <id>")
+            return 1
+        return _decide(cid, action == "yes", dry)
+    res = _rpc("inbox", {"status": "all" if show_all else "pending", "limit": 30})
+    if res is None:
+        return 1
+    cards = res["cards"]
+    if show_all:
+        for c in cards:
+            console.print(f"  #{c['id']:<4} {c['status']:<9} {c['kind']:<9} {c['title'][:60]}"
+                          + (f"  [dim]{c['result'][:60]}[/]" if c["result"] else ""))
+        return 0
+    if not cards:
+        console.print("[green]📭 Inbox empty.[/] Nothing waiting for you.")
+        return 0
+    console.print(f"[bold]📬 {len(cards)} waiting for your yes/no[/]  "
+                  "[dim](y = yes, n = no, s = skip, d = dry run, q = quit)[/]")
+    for c in cards:
+        _show_card(c)
+        while True:
+            try:
+                ans = console.input("   [bold]yes / no / skip?[/] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                console.print()
+                return 0
+            if ans in ("q", "quit"):
+                return 0
+            if ans in ("s", "skip", ""):
+                break
+            if ans in ("d", "dry"):
+                _decide(c["id"], True, dry=True)
+                continue
+            if ans in ("y", "yes", "n", "no"):
+                _decide(c["id"], ans.startswith("y"))
+                break
+    return 0
+
+
+def scout_cmd(dry: bool) -> int:
+    from buddy.render import event_line
+
+    async def run():
+        async for m in client.stream("scout", {"dry_run": dry}):
+            if m["type"] == "event":
+                line = event_line(m["event"], show_trigger=False)
+                line.stylize("dim")
+                console.print(line)
+            elif m["type"] == "error":
+                err.print(f"[red]✖ {m['message']}[/]")
+                return 1
+            elif m["type"] == "done":
+                r = m["result"]
+                for n in r["notes"]:
+                    console.print(f"[yellow]! {n}[/]")
+                console.print(f"\n[bold]Found {r['found']}, {r['new']} new.[/]")
+                for c in r["picked"]:
+                    console.print(f"  [bold]{c['score']:.0f}/10[/] {c['name']}"
+                                  + (f" [dim](deadline {c['deadline']})[/]" if c["deadline"] else "")
+                                  + (f"\n        [dim]{c['why']}[/]" if c["why"] else ""))
+                if dry:
+                    console.print("[dim]Dry run: no cards made.[/]")
+                elif r["cards"]:
+                    console.print(f"\n[green]📬 {len(r['cards'])} new cards.[/] Review: [bold]buddy inbox[/]")
+                else:
+                    console.print("[dim]No new cards this time.[/]")
+                return 0
+        return 1
+
+    try:
+        return asyncio.run(run())
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+
+
 def add_parsers(sub) -> None:
+    ib = sub.add_parser("inbox", help="Yes/No cards waiting for you")
+    ib.add_argument("action", nargs="?", choices=["yes", "no"])
+    ib.add_argument("id", nargs="?", type=int)
+    ib.add_argument("--dry-run", action="store_true", help="show what Yes would do")
+    ib.add_argument("--all", action="store_true", help="history of every card")
+    sc = sub.add_parser("scout", help="look for hackathons now")
+    sc.add_argument("--dry-run", action="store_true", help="rank but make no cards")
     g = sub.add_parser("github", help="repos, PRs, CI, stale branches")
     g.add_argument("--force", action="store_true", help="skip the cache")
     lc = sub.add_parser("leetcode", help="streak, weak topics, next problem")
@@ -249,6 +384,10 @@ def add_parsers(sub) -> None:
 
 
 def dispatch(args) -> int | None:
+    if args.cmd == "inbox":
+        return inbox_cmd(args.action, args.id, args.dry_run, args.all)
+    if args.cmd == "scout":
+        return scout_cmd(args.dry_run)
     if args.cmd == "github":
         return github_cmd(args.force)
     if args.cmd == "leetcode":

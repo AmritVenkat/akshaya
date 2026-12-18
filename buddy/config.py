@@ -28,9 +28,9 @@ gemini = "gemini-flash-latest"
 # Which models handle which task, tried in order. Ollama (local) is always the last resort.
 # Routes: groq, groq-fast, gemini, ollama
 chat = ["groq", "gemini", "ollama"]
-quick = ["groq-fast", "ollama"]
+quick = ["groq-fast", "groq", "gemini", "ollama"]
 long = ["gemini", "groq", "ollama"]
-classify = ["ollama", "groq-fast"]
+classify = ["ollama", "groq-fast", "groq"]
 private = ["ollama"]
 # Messages longer than this many characters switch chat to the "long" route.
 long_context_chars = 30000
@@ -62,6 +62,25 @@ reindex_hours = 6
 mail_query = "is:unread category:primary newer_than:3d"
 # Reuse connector results for this many minutes (saves API calls)
 cache_minutes = 10
+
+[scout]
+# Hackathon scout. {year}, {next_year} and {month} are filled in for you.
+queries = ["hackathon registration open {month} {year}",
+           "online hackathon for students {year} {next_year} deadline",
+           "hackathon India {next_year} registration open",
+           "devpost hackathon open {month} {year}"]
+mail_query = "hackathon newer_than:14d"
+region = "India"
+min_score = 5
+max_cards = 6
+
+[schedule]
+# Hour of day (0-23) for each job; -1 turns it off
+scout_hour = 9
+brief_hour = 8
+checkin_hour = 21
+# Yes/No buttons on phone pushes (needs [notify] ntfy_topic)
+phone_approvals = true
 
 [leetcode]
 # Your public LeetCode username (no login needed)
@@ -132,17 +151,32 @@ class Config:
     mail_query: str = "is:unread category:primary newer_than:3d"
     cache_minutes: float = 10
     leetcode_username: str = ""
+    scout_queries: list = field(default_factory=lambda: list(DEFAULT_SCOUT_QUERIES))
+    scout_mail_query: str = "hackathon newer_than:14d"
+    scout_region: str = "India"
+    scout_min_score: float = 5
+    scout_max_cards: int = 6
+    scout_hour: int = 9
+    brief_hour: int = 8
+    checkin_hour: int = 21
+    phone_approvals: bool = True
     raw: dict = field(default_factory=dict)
 
 
 DEFAULT_ROUTES = {
     "chat": ["groq", "gemini", "ollama"],
-    "quick": ["groq-fast", "ollama"],
+    "quick": ["groq-fast", "groq", "gemini", "ollama"],
     "long": ["gemini", "groq", "ollama"],
     "classify": ["ollama", "groq-fast"],
     "private": ["ollama"],
 }
 DEFAULT_BUDGETS = {"groq": 400000, "gemini": 1000000}
+DEFAULT_SCOUT_QUERIES = [
+    "hackathon registration open {month} {year}",
+    "online hackathon for students {year} {next_year} deadline",
+    "hackathon India {next_year} registration open",
+    "devpost hackathon open {month} {year}",
+]
 DEFAULT_ROOTS = ["~/Projects", "~/dev", "~/Documents", "~/Downloads", "~/Desktop",
                  "~/OneDrive/Documents", "~/OneDrive/Desktop"]
 
@@ -193,6 +227,8 @@ def load() -> Config:
     n = raw.get("notify", {})
     d = raw.get("daemon", {})
     fs = raw.get("files", {})
+    sc = raw.get("scout", {})
+    sh = raw.get("schedule", {})
     r = dict(raw.get("router", {}))
     long_chars = int(r.pop("long_context_chars", 30000))
     routes = dict(DEFAULT_ROUTES)
@@ -215,6 +251,15 @@ def load() -> Config:
         mail_query=raw.get("connectors", {}).get("mail_query", Config.mail_query),
         cache_minutes=float(raw.get("connectors", {}).get("cache_minutes", 10)),
         leetcode_username=str(raw.get("leetcode", {}).get("username", "")).strip(),
+        scout_queries=list(sc.get("queries", DEFAULT_SCOUT_QUERIES)),
+        scout_mail_query=sc.get("mail_query", "hackathon newer_than:14d"),
+        scout_region=sc.get("region", "India"),
+        scout_min_score=float(sc.get("min_score", 5)),
+        scout_max_cards=int(sc.get("max_cards", 6)),
+        scout_hour=int(sh.get("scout_hour", 9)),
+        brief_hour=int(sh.get("brief_hour", 8)),
+        checkin_hour=int(sh.get("checkin_hour", 21)),
+        phone_approvals=bool(sh.get("phone_approvals", True)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

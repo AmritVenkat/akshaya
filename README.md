@@ -4,9 +4,9 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 4 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
+> **Status: Phase 5 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
 > key pool and model router, memory, projects, file search, and GitHub / LeetCode / Gmail /
-> Calendar / Tasks connectors work today.
+> Calendar / Tasks connectors, the hackathon scout and the Yes/No inbox work today.
 
 ## Architecture
 
@@ -141,6 +141,34 @@ green?", "what's on my calendar tomorrow?"). Mail stays on the local model. Resu
 cached for `[connectors] cache_minutes`. Writing to Gmail (drafts only), Calendar and
 Tasks exists in code but runs only after you approve a card (Phase 5).
 
+## Hackathon scout and the Yes/No inbox
+
+```powershell
+buddy scout --dry-run      # search Gmail + web, rank, show picks, make no cards
+buddy scout                # same, and turn the best into cards
+buddy inbox                # go through cards: y / n / s(kip) / d(ry run) / q
+buddy inbox yes 3          # or answer one directly; --dry-run shows what Yes would do
+buddy inbox --all          # history
+```
+
+How it works: Gmail (`hackathon newer_than:14d`, local model only) and Tavily/Brave web
+searches find candidates; a model extracts name, deadline, theme and link; plain code drops
+expired, duplicate and already-seen ones; a cheap model scores fit 0-10 against your
+memory, project stacks and past Yes/No. Cards at or above `[scout] min_score` land in the
+inbox. **Yes** creates a Google Task, an all-day Calendar event with reminders a week and a
+day before, and a note with the link and a starter idea in `~/.buddy/notes/hackathons/`.
+**No** is remembered so it never comes back. Each step is logged; if Google is not
+connected the note is still written and the card ends as `partial`.
+
+In chat, "remind me to …", "add a task …" or "put … on my calendar" make a card instead of
+writing anything.
+
+Schedule (`[schedule]`, hour of day, -1 = off): morning brief push at 8, scout at 9,
+evening check-in at 21 (LeetCode streak at risk, tasks due, cards waiting). With
+`phone_approvals = true` each new card arrives on your phone with ✅ Yes / ❌ No buttons.
+The button posts to `<topic>-reply`; the daemon polls it and acts only when the card's
+random nonce matches.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -178,7 +206,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 2. ✅ Router and keys: Groq, Gemini, key pool, usage budgets
 3. ✅ Memory and files: profile, repo scanner, file search
 4. ✅ Connectors: GitHub and LeetCode, then Gmail and Calendar
-5. Scout and approvals: hackathon flow and the Inbox
+5. ✅ Scout and approvals: hackathon flow and the Inbox
 6. Robot and voice: floating animated robot, push-to-talk with faster-whisper
 7. Polish: demo mode, architecture diagram, one-command install
 

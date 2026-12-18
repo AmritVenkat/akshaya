@@ -20,7 +20,10 @@ from buddy import __version__, config
 from buddy.agent import Agent
 from buddy.events import EventLog
 from buddy.files import FileIndex
-from buddy.hub import ConnectorError, Hub
+from buddy import actions, phone
+from buddy.approvals import Approvals
+from buddy.hub import ConnectorError, Hub, brief_text
+from buddy.scout import Scout
 from buddy.keys import KeyStore
 from buddy.memory import KINDS, Memory
 from buddy.projects import find_repos, project_detail, scan_repo
@@ -44,8 +47,12 @@ class Daemon:
         self.files = FileIndex(self.log._db, self.log._lock, cfg.file_roots, cfg.ollama_url,
                                cfg.embed_model)
         self.hub = Hub(cfg, self.keys, self.log)
+        self.approvals = Approvals(self.log._db, self.log._lock)
+        self.scout = Scout(cfg, self.router, self.keys, self.approvals, self.memory, self.hub,
+                           self.log)
         self.agent = Agent(self.log, self.router, self.memory, self.files,
-                           cfg.allow_cloud_snippets, self.hub)
+                           cfg.allow_cloud_snippets, self.hub, self.approvals)
+        self._scout_lock = asyncio.Lock()
         self._index_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
@@ -69,6 +76,9 @@ class Daemon:
         self._spawn(self._daily_prune())
         if self.cfg.reindex_hours > 0:
             self._spawn(self._reindex_loop())
+        self._spawn(self._scheduler())
+        if self.cfg.ntfy_topic and self.cfg.phone_approvals:
+            self._spawn(self._phone_loop())
         return port
 
     async def serve_forever(self) -> None:
@@ -102,6 +112,138 @@ class Daemon:
         t = asyncio.create_task(coro)
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
+
+    # ---- schedule: scout, morning brief, evening check-in -----------------
+
+    def _due(self, job: str, hour: int) -> bool:
+        from datetime import datetime
+
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        if hour < 0 or now.hour < hour or self.router.settings.get(f"last_{job}") == today:
+            return False
+        self.router.settings.set(f"last_{job}", today)
+        return True
+
+    async def _scheduler(self) -> None:
+        await asyncio.sleep(30)
+        while True:
+            try:
+                self.approvals.expire_old(14)
+                if self._due("brief", self.cfg.brief_hour):
+                    await self._push_brief()
+                if self._due("scout", self.cfg.scout_hour):
+                    await self.run_scout("schedule")
+                if self._due("checkin", self.cfg.checkin_hour):
+                    await self._push_checkin()
+            except Exception as e:
+                self.log.emit("error", f"scheduler: {type(e).__name__}: {e}", ok=False,
+                              trigger="schedule")
+            await asyncio.sleep(300)
+
+    async def _notify(self, message: str, title: str = "Buddy", trigger: str = "schedule") -> None:
+        if not self.cfg.ntfy_topic:
+            return
+        from buddy.notify import send_ntfy
+
+        try:
+            await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic,
+                                    message[:3500], title=title)
+            self.log.emit("notify", f'phone push: "{title}"', trigger=trigger, channel="ntfy")
+        except Exception as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            self.log.emit("notify", f"phone push failed: {status or type(e).__name__}",
+                          ok=False, trigger=trigger)
+
+    async def _push_brief(self) -> None:
+        b = await self.hub.brief(force=True)
+        pending = self.approvals.pending_count()
+        text = brief_text(b) + (f"\n\n📋 {pending} cards waiting: buddy inbox" if pending else "")
+        await self._notify(text, "☀️ Your morning brief")
+
+    async def _push_checkin(self) -> None:
+        lines = []
+        try:
+            p, _ = await self.hub.leetcode(force=True)
+            if not p["submitted_today"]:
+                lines.append(f"🧩 No LeetCode today yet: your {p['streak']}-day streak is at risk.")
+        except ConnectorError:
+            pass
+        try:
+            from datetime import date
+
+            due = [t for t in await self.hub.tasks(force=True)
+                   if t["due"] and t["due"][:10] <= date.today().isoformat()]
+            if due:
+                lines.append("✅ Due today: " + ", ".join(t["title"] for t in due[:5]))
+        except ConnectorError:
+            pass
+        pending = self.approvals.pending_count()
+        if pending:
+            lines.append(f"📋 {pending} cards waiting for your yes/no.")
+        if lines:
+            await self._notify("\n".join(lines), "🌙 Evening check-in")
+
+    async def run_scout(self, trigger: str, dry_run: bool = False, emit=None) -> dict:
+        if self._scout_lock.locked():
+            return {"busy": True}
+        async with self._scout_lock:
+            res = await self.scout.run(trigger, dry_run, emit)
+        if res["cards"] and self.cfg.ntfy_topic:
+            if self.cfg.phone_approvals:
+                for cid in res["cards"]:
+                    card = self.approvals.get(cid)
+                    try:
+                        await asyncio.to_thread(phone.push_card, self.cfg.ntfy_server,
+                                                self.cfg.ntfy_topic, card)
+                    except Exception:
+                        pass
+                self.log.emit("notify", f"phone: {len(res['cards'])} hackathon cards",
+                              trigger=trigger, channel="ntfy")
+            else:
+                await self._notify(f"{len(res['cards'])} new hackathon cards: buddy inbox",
+                                   "📋 Hackathon scout", trigger)
+        return res
+
+    async def decide(self, card_id: int, yes: bool, by: str, dry_run: bool = False) -> dict:
+        card = self.approvals.get(card_id)
+        if card is None or card["status"] != "pending":
+            raise ValueError("no such card" if card is None else f"card #{card_id} is {card['status']}")
+        if dry_run:
+            return {"card": card, "plan": actions.plan(card), "dry_run": True}
+        card = self.approvals.decide(card_id, yes, by)
+        run = self.log.new_run(by if by in ("you", "robot", "voice") else "system",
+                               f"card #{card_id} {'yes' if yes else 'no'}")
+
+        async def emit(type: str, summary: str, **kw) -> None:
+            self.log.emit(type, summary, run_id=run, trigger="you", **kw)
+
+        await emit("approval_answer", f'{"YES" if yes else "NO"} → "{card["title"]}" (via {by})',
+                   card_id=card_id, answer=yes)
+        if not yes:
+            return {"card": card, "status": "rejected"}
+        status, result = await actions.execute(card, config.home(), emit, self.scout.starter_idea)
+        self.approvals.finish(card_id, status, result)
+        self.hub.invalidate("tasks")
+        self.hub.invalidate("cal")
+        return {"card": self.approvals.get(card_id), "status": status, "result": result}
+
+    async def _phone_loop(self) -> None:
+        since = self.router.settings.get("phone_since", "10m")
+        while True:
+            try:
+                replies, since = await asyncio.to_thread(
+                    phone.poll_replies, self.cfg.ntfy_server, self.cfg.ntfy_topic, since)
+                self.router.settings.set("phone_since", since)
+                for yes, cid, nonce in replies:
+                    card = self.approvals.get(cid)
+                    if not card or card["status"] != "pending" or not hmac.compare_digest(
+                            card["nonce"], nonce):
+                        continue
+                    await self.decide(cid, yes, "phone")
+            except Exception:
+                pass  # offline or ntfy hiccup: try again next round
+            await asyncio.sleep(20)
 
     async def _reindex_loop(self) -> None:
         await asyncio.sleep(60)  # let the laptop settle after login
@@ -215,6 +357,7 @@ class Daemon:
             "keys": {p: sum(1 for k in self.keys.list(p) if k.available)
                      for p in ("groq", "gemini", "tavily", "brave", "github")},
             "local_model": self.cfg.local_model,
+            "pending_cards": self.approvals.pending_count(),
             "home": str(config.home()),
         })
 
@@ -399,6 +542,36 @@ class Daemon:
         self.hub.invalidate()
         self.log.emit("system", "google sign-in changed", trigger="you")
         await send({"type": "ok"})
+
+    # ---- inbox / scout -------------------------------------------------
+
+    async def _m_inbox(self, params, send, reader) -> None:
+        status = params.get("status", "pending")
+        cards = self.approvals.list(None if status == "all" else status, int(params.get("limit", 50)))
+        for c in cards:
+            c["plan"] = actions.plan(c)
+            c.pop("nonce", None)
+        await send({"type": "cards", "cards": cards})
+
+    async def _m_decide(self, params, send, reader) -> None:
+        try:
+            res = await self.decide(int(params["id"]), bool(params["yes"]),
+                                    params.get("by", "you"), bool(params.get("dry_run")))
+        except (KeyError, ValueError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        res["card"].pop("nonce", None)
+        await send({"type": "decided", **res})
+
+    async def _m_scout(self, params, send, reader) -> None:
+        async def fwd(ev):
+            await send({"type": "event", "event": ev})
+
+        res = await self.run_scout("you", bool(params.get("dry_run")), fwd)
+        if res.get("busy"):
+            await send({"type": "error", "message": "the scout is already running"})
+            return
+        await send({"type": "done", "result": res})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

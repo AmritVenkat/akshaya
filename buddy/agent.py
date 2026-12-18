@@ -49,19 +49,29 @@ CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|to
 TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
 BRIEF_INTENT = re.compile(r"\b(brief|briefing|my day|what'?s up today|catch me up)\b", re.I)
 
+PROPOSE_INTENT = re.compile(
+    r"^\s*(please\s+)?(remind me to|add (a )?task|create (a )?task|add .{1,60} to my "
+    r"(tasks|calendar|to-?do)|put .{1,60} (on|in) my calendar|schedule (a |an )?)", re.I)
+
+PROPOSE_PROMPT = """Turn the user's request into ONE proposed action. Return ONLY JSON:
+{{"kind": "task", "title": str, "due": "YYYY-MM-DD" or null, "notes": str}}
+or {{"kind": "event", "summary": str, "start": "YYYY-MM-DDTHH:MM:SS", "end": same or null}}.
+Use "event" only when a specific time of day is given. Today is {today} ({weekday})."""
+
 REMEMBER = re.compile(r"^\s*(please\s+)?remember( that)?\s+(?P<fact>.+)$", re.I | re.S)
 
 
 class Agent:
     def __init__(self, log: EventLog, router: Router, memory: Memory | None = None,
                  files: FileIndex | None = None, allow_cloud_snippets: bool = False,
-                 hub: Hub | None = None):
+                 hub: Hub | None = None, approvals=None):
         self.log = log
         self.router = router
         self.memory = memory
         self.files = files
         self.allow_cloud_snippets = allow_cloud_snippets
         self.hub = hub
+        self.approvals = approvals
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
                    task: str = "chat") -> int:
@@ -84,6 +94,13 @@ class Agent:
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id
+
+        if self.approvals and PROPOSE_INTENT.search(user_text):
+            reply = await self._propose(user_text, emit)
+            if reply:
+                await send({"type": "chunk", "text": reply})
+                await send({"type": "done", "run_id": run_id, "text": reply})
+                return run_id
 
         system = SYSTEM_PROMPT.format(today=datetime.now().strftime("%A %d %B %Y"))
         has_file_content = False
@@ -159,6 +176,41 @@ class Agent:
         )
         await send({"type": "done", "run_id": run_id, "text": "".join(answer)})
         return run_id
+
+    async def _propose(self, text: str, emit) -> str | None:
+        """'remind me to X on Friday' becomes a Yes/No card, never a direct write."""
+        import json as _json
+
+        from buddy.actions import parse_date, plan
+
+        now = datetime.now()
+        msgs = [{"role": "system", "content": PROPOSE_PROMPT.format(
+                    today=now.date().isoformat(), weekday=now.strftime("%A"))},
+                {"role": "user", "content": text}]
+        try:
+            raw = "".join([p async for p in self.router.stream("quick", msgs, emit)])
+            m = re.search(r"\{.*\}", raw, re.S)
+            data = _json.loads(m.group(0)) if m else None
+        except (ModelError, ValueError):
+            data = None
+        if not isinstance(data, dict) or data.get("kind") not in ("task", "event"):
+            return None
+        if data["kind"] == "task" and data.get("title"):
+            payload = {"title": str(data["title"])[:200], "due": parse_date(data.get("due")),
+                       "notes": str(data.get("notes") or "")[:500]}
+            title = payload["title"]
+        elif data["kind"] == "event" and data.get("summary") and data.get("start"):
+            payload = {"summary": str(data["summary"])[:200], "start": str(data["start"]),
+                       "end": data.get("end")}
+            title = payload["summary"]
+        else:
+            return None
+        cid = self.approvals.add(data["kind"], title, payload)
+        card = self.approvals.get(cid)
+        await emit("approval_requested", f'"{title}" → waiting for your yes/no', card_id=cid)
+        steps = "\n".join(f"  • {s}" for s in plan(card))
+        return (f"I've made card #{cid} for that:\n{steps}\n"
+                f"Approve it with `buddy inbox` (or `buddy inbox yes {cid}`).")
 
     async def _connector_context(self, text: str, emit) -> tuple[str, bool]:
         """Fetch only the connectors the question is about. Returns (text, is_private)."""
