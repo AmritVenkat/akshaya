@@ -53,6 +53,13 @@ class Daemon:
         self.agent = Agent(self.log, self.router, self.memory, self.files,
                            cfg.allow_cloud_snippets, self.hub, self.approvals)
         self._scout_lock = asyncio.Lock()
+        self.timer: dict | None = None
+        self._timer_task: asyncio.Task | None = None
+        with self.log._lock, self.log._db:
+            self.log._db.execute(
+                "CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " label TEXT, minutes REAL, focus INTEGER, started REAL, ended REAL,"
+                " completed INTEGER)")
         self._index_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
@@ -77,6 +84,8 @@ class Daemon:
         if self.cfg.reindex_hours > 0:
             self._spawn(self._reindex_loop())
         self._spawn(self._scheduler())
+        if os.name == "nt" and self.cfg.keep_awake_plugged:
+            self._spawn(self._keep_awake())
         if self.cfg.ntfy_topic and self.cfg.phone_approvals:
             self._spawn(self._phone_loop())
         return port
@@ -141,8 +150,12 @@ class Daemon:
                               trigger="schedule")
             await asyncio.sleep(300)
 
-    async def _notify(self, message: str, title: str = "Buddy", trigger: str = "schedule") -> None:
+    async def _notify(self, message: str, title: str = "Buddy", trigger: str = "schedule",
+                      force: bool = False) -> None:
         if not self.cfg.ntfy_topic:
+            return
+        if self.focus_on and not force:
+            self.log.emit("notify", f'muted during focus: "{title}"', trigger=trigger)
             return
         from buddy.notify import send_ntfy
 
@@ -244,6 +257,94 @@ class Daemon:
             except Exception:
                 pass  # offline or ntfy hiccup: try again next round
             await asyncio.sleep(20)
+
+    # ---- timers, focus, keep-awake ------------------------------------
+
+    @property
+    def focus_on(self) -> bool:
+        return bool(self.timer and self.timer["focus"])
+
+    def timer_state(self) -> dict | None:
+        if not self.timer:
+            return None
+        return {**self.timer, "remaining_s": max(0, round(self.timer["ends"] - time.time()))}
+
+    def start_timer(self, minutes: float, label: str, focus: bool, by: str = "you") -> dict:
+        if minutes <= 0 or minutes > 600:
+            raise ValueError("minutes must be between 1 and 600")
+        if self._timer_task:
+            self._end_timer(completed=False)
+        now = time.time()
+        self.timer = {"label": label.strip()[:120] or "Focus", "minutes": minutes,
+                      "focus": focus, "started": now, "ends": now + minutes * 60, "by": by}
+        self._timer_task = asyncio.create_task(self._timer_run())
+        self.log.emit("system", f"{'focus' if focus else 'timer'} started: {self.timer['label']} "
+                      f"({minutes:g}m)", trigger=by if by in ("you", "robot", "voice") else "you")
+        return self.timer_state()
+
+    def _end_timer(self, completed: bool) -> None:
+        t = self.timer
+        if not t:
+            return
+        if self._timer_task and not self._timer_task.done() and not completed:
+            self._timer_task.cancel()
+        self._timer_task = None
+        self.timer = None
+        mins = round((time.time() - t["started"]) / 60, 2)
+        with self.log._lock, self.log._db:
+            self.log._db.execute(
+                "INSERT INTO sessions (label, minutes, focus, started, ended, completed)"
+                " VALUES (?,?,?,?,?,?)", (t["label"], mins, int(t["focus"]), t["started"],
+                                           time.time(), int(completed)))
+        self.log.emit("system", f"{'focus' if t['focus'] else 'timer'} "
+                      f"{'done' if completed else 'stopped'}: {t['label']} ({mins:g}m)",
+                      trigger="system", timer_done=completed, label=t["label"])
+
+    async def _timer_run(self) -> None:
+        try:
+            await asyncio.sleep(max(0, self.timer["ends"] - time.time()))
+        except asyncio.CancelledError:
+            return
+        label = self.timer["label"]
+        self._end_timer(completed=True)
+        await self._notify(f"⏰ Time's up: {label}", "Buddy timer", "system", force=True)
+
+    def focus_today_minutes(self) -> float:
+        from buddy.events import parse_since
+
+        with self.log._lock:
+            r = self.log._db.execute("SELECT COALESCE(SUM(minutes),0) FROM sessions"
+                                     " WHERE focus=1 AND started >= ?",
+                                     (parse_since("today"),)).fetchone()
+        return float(r[0])
+
+    async def _keep_awake(self) -> None:
+        import ctypes
+
+        class Power(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte),
+                        ("BatteryLifePercent", ctypes.c_byte), ("Reserved1", ctypes.c_byte),
+                        ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        k32 = ctypes.windll.kernel32
+        awake = None
+        while True:
+            st = Power()
+            plugged = bool(k32.GetSystemPowerStatus(ctypes.byref(st))) and st.ACLineStatus == 1
+            if plugged != awake:
+                # same thread every call: the event loop thread owns this state
+                k32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if plugged else 0))
+                self.log.emit("system", "keep-awake " + ("on (plugged in)" if plugged
+                                                          else "off (on battery)"))
+                awake = plugged
+            await asyncio.sleep(120)
+
+    def is_night(self) -> bool:
+        from datetime import datetime
+
+        h, s, e = datetime.now().hour, self.cfg.night_start, self.cfg.night_end
+        return (h >= s or h < e) if s > e else (s <= h < e)
 
     async def _reindex_loop(self) -> None:
         await asyncio.sleep(60)  # let the laptop settle after login
@@ -572,6 +673,58 @@ class Daemon:
             await send({"type": "error", "message": "the scout is already running"})
             return
         await send({"type": "done", "result": res})
+
+    # ---- timer / robot ---------------------------------------------------
+
+    async def _m_timer(self, params, send, reader) -> None:
+        action = params.get("action", "status")
+        try:
+            if action == "start":
+                self.start_timer(float(params.get("minutes", 25)), str(params.get("label", "")),
+                                 bool(params.get("focus", True)), params.get("by", "you"))
+            elif action == "stop":
+                self._end_timer(completed=False)
+        except (ValueError, TypeError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "timer", "timer": self.timer_state(),
+                    "focus_today_min": self.focus_today_minutes()})
+
+    async def _m_robot_state(self, params, send, reader) -> None:
+        """Everything the robot needs to pick a mood, in one cheap call."""
+        from datetime import date, timedelta
+
+        soon = (date.today() + timedelta(days=1)).isoformat()
+        worried = False
+        cached = self.hub._cache.get("tasks")
+        if cached:  # only cached data: this call must stay cheap
+            worried = any(t.get("due") and t["due"][:10] <= soon for t in cached[1])
+        for c in self.approvals.list("pending", 50):
+            d = c["payload"].get("deadline")
+            if d and d <= soon:
+                worried = True
+        await send({"type": "robot", "pending": self.approvals.pending_count(),
+                    "timer": self.timer_state(), "focus": self.focus_on,
+                    "night": self.is_night(), "worried": worried, "privacy": self.router.privacy})
+
+    async def _m_capture(self, params, send, reader) -> None:
+        """Quick capture: 'task: ...' becomes a card, anything else a memory note."""
+        text = str(params.get("text", "")).strip()
+        if not text:
+            await send({"type": "error", "message": "empty"})
+            return
+        low = text.lower()
+        if low.startswith(("task:", "todo:", "t:")):
+            title = text.split(":", 1)[1].strip()
+            cid = self.approvals.add("task", title, {"title": title, "due": None, "notes": ""})
+            self.log.emit("approval_requested", f'"{title}" → waiting for your yes/no',
+                          trigger="robot", card_id=cid)
+            await send({"type": "ok", "message": f"Task card #{cid} is in your inbox."})
+            return
+        fid = self.memory.add_fact("note", text, source="capture")
+        self.log.emit("file_write", f"memory: captured note #{fid}", trigger="robot",
+                      target="memory.facts")
+        await send({"type": "ok", "message": f"Saved note #{fid}."})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

@@ -52,8 +52,12 @@ async def stream(method: str, params: dict | None = None) -> AsyncIterator[dict]
 
 async def call(method: str, params: dict | None = None) -> dict:
     """Request with a single reply."""
-    async for msg in stream(method, params):
-        return msg
+    gen = stream(method, params)
+    try:
+        async for msg in gen:
+            return msg
+    finally:
+        await gen.aclose()  # close the socket now, not whenever GC gets to it
     raise DaemonNotRunning("daemon closed the connection")
 
 

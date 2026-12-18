@@ -1,0 +1,86 @@
+import asyncio
+import os
+import time
+
+import pytest
+
+from buddy import config
+from buddy.keys import KeyStore
+from buddy.voice import cleanup
+from tests.fakes import DictBackend, FakeLocal
+
+
+def test_cleanup_removes_fillers_and_repeats():
+    assert cleanup("um so uh remind me to to call mom") == "So remind me to call mom."
+    assert cleanup("  uh  ") == ""
+    assert cleanup("what's on my calendar?") == "What's on my calendar?"
+
+
+def _daemon():
+    from buddy.daemon import Daemon
+
+    config.ensure_home()
+    return Daemon(config.load(), clients={"ollama": FakeLocal()},
+                  keys=KeyStore(config.db_path(), DictBackend()))
+
+
+def test_timer_focus_mutes_and_logs_session():
+    d = _daemon()
+
+    async def go():
+        d.cfg.ntfy_topic = "t"
+        st = d.start_timer(0.02, "essay", focus=True)  # 1.2 s
+        assert st["label"] == "essay" and d.focus_on
+        await d._notify("hello")  # muted during focus
+        await asyncio.sleep(1.5)
+        assert d.timer is None and not d.focus_on
+        with pytest.raises(ValueError):
+            d.start_timer(0, "x", True)
+
+    asyncio.run(go())
+    assert d.focus_today_minutes() > 0
+    ev = [e["summary"] for e in d.log.query(limit=20)]
+    assert any("muted during focus" in s for s in ev)
+    assert any("focus done: essay" in s for s in ev)
+    d.log.close()
+
+
+def test_capture_task_and_note():
+    d = _daemon()
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    asyncio.run(d._m_capture({"text": "task: buy milk"}, send, None))
+    asyncio.run(d._m_capture({"text": "idea: robot that waters plants"}, send, None))
+    assert "card #" in out[0]["message"] and "note" in out[1]["message"]
+    assert d.approvals.list()[0]["title"] == "buy milk"
+    asyncio.run(d._m_robot_state({}, send, None))
+    assert out[-1]["pending"] == 1 and out[-1]["focus"] is False
+    d.log.close()
+
+
+def test_robot_moods_render_offscreen():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+
+    from buddy.robot.face import MOODS, FaceState
+
+    app = QGuiApplication.instance() or QGuiApplication([])
+    for mood in MOODS:
+        f = FaceState(reduced_motion=(mood == "happy"))
+        f.set_mood(mood)
+        for _ in range(30):
+            f.step(1 / 30)
+        img = QImage(130, 165, QImage.Format_ARGB32)
+        p = QPainter(img)
+        f.paint(p, 130, 165)
+        p.end()
+    # springs settle: an idle robot stops asking for 30 fps
+    f = FaceState()
+    f.blink_at = f.glance_at = 1e9
+    for _ in range(200):
+        moving = f.step(1 / 30)
+    assert moving is False

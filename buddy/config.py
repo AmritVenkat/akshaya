@@ -81,6 +81,20 @@ brief_hour = 8
 checkin_hour = 21
 # Yes/No buttons on phone pushes (needs [notify] ntfy_topic)
 phone_approvals = true
+# Keep the laptop awake while plugged in (the screen can still turn off)
+keep_awake_plugged = true
+# Hour range treated as night: the robot sleeps
+night_start = 23
+night_end = 7
+
+[voice]
+# Hold to talk: ask Buddy / type into the focused app
+ask_hotkey = "ctrl+alt+space"
+dictate_hotkey = "ctrl+alt+d"
+# faster-whisper model: tiny.en, base.en, small.en, medium.en (bigger = better, slower)
+model = "base.en"
+# cpu or cuda
+device = "cpu"
 
 [leetcode]
 # Your public LeetCode username (no login needed)
@@ -160,6 +174,13 @@ class Config:
     brief_hour: int = 8
     checkin_hour: int = 21
     phone_approvals: bool = True
+    keep_awake_plugged: bool = True
+    night_start: int = 23
+    night_end: int = 7
+    ask_hotkey: str = "ctrl+alt+space"
+    dictate_hotkey: str = "ctrl+alt+d"
+    whisper_model: str = "base.en"
+    whisper_device: str = "cpu"
     raw: dict = field(default_factory=dict)
 
 
@@ -229,6 +250,7 @@ def load() -> Config:
     fs = raw.get("files", {})
     sc = raw.get("scout", {})
     sh = raw.get("schedule", {})
+    vo = raw.get("voice", {})
     r = dict(raw.get("router", {}))
     long_chars = int(r.pop("long_context_chars", 30000))
     routes = dict(DEFAULT_ROUTES)
@@ -260,6 +282,13 @@ def load() -> Config:
         brief_hour=int(sh.get("brief_hour", 8)),
         checkin_hour=int(sh.get("checkin_hour", 21)),
         phone_approvals=bool(sh.get("phone_approvals", True)),
+        keep_awake_plugged=bool(sh.get("keep_awake_plugged", True)),
+        night_start=int(sh.get("night_start", 23)),
+        night_end=int(sh.get("night_end", 7)),
+        ask_hotkey=vo.get("ask_hotkey", "ctrl+alt+space"),
+        dictate_hotkey=vo.get("dictate_hotkey", "ctrl+alt+d"),
+        whisper_model=vo.get("model", "base.en"),
+        whisper_device=vo.get("device", "cpu"),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

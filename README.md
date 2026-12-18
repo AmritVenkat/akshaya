@@ -4,9 +4,9 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 5 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
+> **Status: Phase 6 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
 > key pool and model router, memory, projects, file search, and GitHub / LeetCode / Gmail /
-> Calendar / Tasks connectors, the hackathon scout and the Yes/No inbox work today.
+> Calendar / Tasks connectors, the hackathon scout, the Yes/No inbox, the floating robot and push-to-talk voice work today.
 
 ## Architecture
 
@@ -169,6 +169,44 @@ evening check-in at 21 (LeetCode streak at risk, tasks due, cards waiting). With
 The button posts to `<topic>-reply`; the daemon polls it and acts only when the card's
 random nonce matches.
 
+## The robot and voice
+
+![Buddy's moods](docs/robot-moods.png)
+
+```powershell
+pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic + hotkeys
+buddy robot                        # Buddy appears bottom right (starts the daemon if needed)
+buddy autostart on                 # daemon + robot start when you sign in
+buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keeps notifications
+buddy voice test                   # 5 s mic check: shows what Whisper heard
+```
+
+Click Buddy for the menu (chat, voice, timer / focus, inbox, brief, quick capture,
+privacy, live log, hide for an hour); drag him anywhere and he remembers the spot. He is
+only a face for the daemon, so closing him stops nothing.
+
+His mood comes from the daemon: **idle** (blinks, glances around), **listening** (antenna
+perks up), **thinking** (squints, gear spins), **working** (tapping), **needs you** (waves,
+red badge = cards waiting), **happy** (hops after a Yes or a finished timer), **worried**
+(something due within a day or an error), **asleep** (night hours, focus mode, or daemon
+off). Motion uses damped springs so moods blend without jumps; with Windows "Show
+animations" off he stops hopping, waving and breathing and shows moods by face only.
+He redraws at 30 fps while moving and drops to 6-12 fps at rest.
+
+Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Buddy answers in a
+speech bubble. Hold **Ctrl+Alt+D** to dictate: the cleaned text is typed into whatever app
+has focus. faster-whisper runs on this laptop (`base.en`, ~150 MB, downloaded once); audio
+stays in memory and is never saved or uploaded. Filler words ("um", "uh", repeats) are
+removed.
+
+Quick capture: one line from the robot menu. `task: …` makes a task card, anything else
+becomes a memory note.
+
+Focus mode mutes Buddy's own phone pushes (logged as muted) and puts the robot to sleep.
+While plugged in, Buddy keeps the laptop from sleeping so schedules run (the screen can
+still turn off); on battery normal sleep returns. `[schedule] keep_awake_plugged = false`
+turns this off.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -207,7 +245,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 3. ✅ Memory and files: profile, repo scanner, file search
 4. ✅ Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. ✅ Scout and approvals: hackathon flow and the Inbox
-6. Robot and voice: floating animated robot, push-to-talk with faster-whisper
+6. ✅ Robot and voice: floating animated robot, push-to-talk with faster-whisper
 7. Polish: demo mode, architecture diagram, one-command install
 
 ## Tests

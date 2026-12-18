@@ -705,8 +705,10 @@ def build_parser() -> argparse.ArgumentParser:
     fl.add_argument("--full", action="store_true", help="re-index everything")
 
     from buddy.cli_connectors import add_parsers
+    from buddy.cli_robot import add_parsers as add_robot
 
     add_parsers(sub)
+    add_robot(sub)
 
     pv = sub.add_parser("privacy", help="force everything onto the local model")
     pv.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
@@ -759,8 +761,11 @@ def main(argv: list[str] | None = None) -> int:
             return keys_remove(args.provider, args.label)
         return keys_test(args.provider, args.label)
     from buddy.cli_connectors import dispatch
+    from buddy.cli_robot import dispatch as robot_dispatch
 
     res = dispatch(args)
+    if res is None:
+        res = robot_dispatch(args)
     if res is not None:
         return res
     if args.cmd == "memory":
