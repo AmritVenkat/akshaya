@@ -134,3 +134,19 @@ def test_normal_question_uses_cloud(tmp_path):
     agent, clients, _ = _agent(tmp_path)
     _chat(agent, "explain recursion briefly")
     assert clients["groq"].calls == ["s1"]
+
+
+def test_keys_import_moves_to_keyring_and_deletes(monkeypatch):
+    import buddy.cli as cli
+    from buddy.keys import KeyStore as RealKS
+
+    backend = DictBackend()
+    monkeypatch.setattr(cli, "_keystore", lambda: RealKS(config.db_path(), backend))
+    config.ensure_home()
+    f = cli.key_import_path()
+    assert cli.keys_import(None) == 0 and f.exists()  # creates template
+    f.write_text('[groq]\ngroq1 = "gsk_abc"\ngroq2 = ""\n[weird]\nx = "y"\n', encoding="utf-8")
+    assert cli.keys_import(None) == 0
+    assert not f.exists()
+    assert backend.get_password("buddy-agent", "groq:groq1") == "gsk_abc"
+    assert backend.get_password("buddy-agent", "groq:groq2") is None

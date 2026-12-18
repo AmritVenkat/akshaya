@@ -342,6 +342,80 @@ def keys_add(provider: str, label: str | None, note: str) -> int:
     return 0
 
 
+KEY_TEMPLATE = """# Buddy one-time key import. Fill in values, then run:  buddy keys import
+# Buddy moves every key into Windows Credential Manager and DELETES this file.
+# Label = left side (any name), key = right side in quotes. Leave unused lines empty.
+
+[groq]
+groq1 = ""
+groq2 = ""
+groq3 = ""
+groq4 = ""
+groq5 = ""
+
+[gemini]
+gem1 = ""
+gem2 = ""
+
+[tavily]
+tavily1 = ""
+
+[brave]
+brave1 = ""
+brave2 = ""
+brave3 = ""
+
+[github]
+github1 = ""
+"""
+
+
+def key_import_path() -> Path:
+    return config.home() / "keys-import.toml"
+
+
+def keys_import(path: str | None) -> int:
+    import tomllib
+
+    from buddy.keys import PROVIDERS
+
+    f = Path(path) if path else key_import_path()
+    if not f.exists():
+        config.ensure_home()
+        f.write_text(KEY_TEMPLATE, encoding="utf-8")
+        console.print(f"Created [bold]{f}[/]. Fill in your keys, save, then run "
+                      "[bold]buddy keys import[/] again.")
+        return 0
+    try:
+        data = tomllib.loads(f.read_text(encoding="utf-8-sig"))
+    except tomllib.TOMLDecodeError as e:
+        err.print(f"[red]Can't read {f.name}:[/] {e}. Check the quotes around each key.")
+        return 1
+    ks = _keystore()
+    added, skipped = [], []
+    for provider, entries in data.items():
+        if provider not in PROVIDERS or not isinstance(entries, dict):
+            skipped.append(provider)
+            continue
+        for label, secret in entries.items():
+            if isinstance(secret, str) and secret.strip():
+                ks.add(provider, label, secret.strip(), note="imported")
+                added.append(f"{provider}:{label}")
+    ks.close()
+    if not added:
+        console.print("[yellow]No keys filled in yet.[/] The file was left in place.")
+        return 1
+    # overwrite then delete, so the plain-text keys don't linger on disk
+    f.write_text("#" * len(f.read_text(encoding="utf-8-sig")), encoding="utf-8")
+    f.unlink()
+    console.print(f"[green]✔ Imported {len(added)} keys into Windows Credential Manager:[/] "
+                  + ", ".join(added))
+    if skipped:
+        console.print(f"[yellow]Skipped unknown sections:[/] {', '.join(skipped)}")
+    console.print(f"[green]✔ Deleted {f}[/]. Now run: [bold]buddy keys test[/]")
+    return 0
+
+
 def keys_list() -> int:
     import time as _t
 
@@ -581,6 +655,9 @@ def build_parser() -> argparse.ArgumentParser:
     ka.add_argument("--label", help="name for this key, e.g. personal or groq2")
     ka.add_argument("--note", default="", help="what this key is reserved for")
     ksub.add_parser("list", help="show keys (labels only) and today's usage")
+    ki = ksub.add_parser("import", help="move keys from ~/.buddy/keys-import.toml into the "
+                         "keyring, then delete the file")
+    ki.add_argument("path", nargs="?")
     kr = ksub.add_parser("remove", help="delete a key from the keyring")
     kr.add_argument("provider")
     kr.add_argument("label")
@@ -648,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
             return keys_add(args.provider, args.label, args.note)
         if a == "list":
             return keys_list()
+        if a == "import":
+            return keys_import(args.path)
         if a == "remove":
             return keys_remove(args.provider, args.label)
         return keys_test(args.provider, args.label)

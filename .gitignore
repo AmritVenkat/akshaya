@@ -9,6 +9,7 @@ dist/
 .pytest_cache/
 
 # Secrets: never commit these
+keys-import*.toml
 credentials.json
 token.json
 *.key
