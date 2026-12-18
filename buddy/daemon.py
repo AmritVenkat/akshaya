@@ -20,6 +20,7 @@ from buddy import __version__, config
 from buddy.agent import Agent
 from buddy.events import EventLog
 from buddy.files import FileIndex
+from buddy.hub import ConnectorError, Hub
 from buddy.keys import KeyStore
 from buddy.memory import KINDS, Memory
 from buddy.projects import find_repos, project_detail, scan_repo
@@ -42,8 +43,9 @@ class Daemon:
         self.memory = Memory(self.log._db, self.log._lock)
         self.files = FileIndex(self.log._db, self.log._lock, cfg.file_roots, cfg.ollama_url,
                                cfg.embed_model)
+        self.hub = Hub(cfg, self.keys, self.log)
         self.agent = Agent(self.log, self.router, self.memory, self.files,
-                           cfg.allow_cloud_snippets)
+                           cfg.allow_cloud_snippets, self.hub)
         self._index_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
@@ -356,6 +358,47 @@ class Daemon:
         st["embeddings"] = await asyncio.to_thread(self.files.embeddings_available)
         st["embed_model"] = self.cfg.embed_model
         await send({"type": "files", **st})
+
+    # ---- connectors ----------------------------------------------------
+
+    async def _connector(self, send, label: str, coro) -> None:
+        run = self.log.new_run("you", label)
+
+        async def emit(type: str, summary: str, **kw) -> None:
+            self.log.emit(type, summary, run_id=run, trigger="you", **kw)
+
+        try:
+            data = await coro(emit)
+        except ConnectorError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "data", "data": data})
+
+    async def _m_github(self, params, send, reader) -> None:
+        await self._connector(send, "github", lambda e: self.hub.github(e, params.get("force")))
+
+    async def _m_leetcode(self, params, send, reader) -> None:
+        await self._connector(send, "leetcode",
+                              lambda e: self.hub.leetcode(e, params.get("force")))
+
+    async def _m_mail(self, params, send, reader) -> None:
+        await self._connector(send, "mail", lambda e: self.hub.mail(
+            params.get("query"), int(params.get("n", 15)), e, params.get("force")))
+
+    async def _m_calendar(self, params, send, reader) -> None:
+        await self._connector(send, "calendar", lambda e: self.hub.calendar(
+            int(params.get("days", 7)), e, params.get("force")))
+
+    async def _m_tasks(self, params, send, reader) -> None:
+        await self._connector(send, "tasks", lambda e: self.hub.tasks(e, params.get("force")))
+
+    async def _m_brief(self, params, send, reader) -> None:
+        await self._connector(send, "brief", lambda e: self.hub.brief(e, params.get("force")))
+
+    async def _m_google_changed(self, params, send, reader) -> None:
+        self.hub.invalidate()
+        self.log.emit("system", "google sign-in changed", trigger="you")
+        await send({"type": "ok"})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

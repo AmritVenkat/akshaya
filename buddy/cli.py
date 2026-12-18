@@ -704,6 +704,10 @@ def build_parser() -> argparse.ArgumentParser:
     fl.add_argument("query", nargs="*")
     fl.add_argument("--full", action="store_true", help="re-index everything")
 
+    from buddy.cli_connectors import add_parsers
+
+    add_parsers(sub)
+
     pv = sub.add_parser("privacy", help="force everything onto the local model")
     pv.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
@@ -754,6 +758,11 @@ def main(argv: list[str] | None = None) -> int:
         if a == "remove":
             return keys_remove(args.provider, args.label)
         return keys_test(args.provider, args.label)
+    from buddy.cli_connectors import dispatch
+
+    res = dispatch(args)
+    if res is not None:
+        return res
     if args.cmd == "memory":
         return memory_cmd(args.action.replace("-", "_"), args.rest)
     if args.cmd == "projects":

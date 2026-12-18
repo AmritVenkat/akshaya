@@ -4,8 +4,9 @@ A personal AI agent that runs on your laptop as a background service. It knows y
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
 **yes or no** before changing anything. Every step it takes is logged and visible live.
 
-> **Status: Phase 3 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
-> key pool and model router, memory, project dashboard and local file search work today.
+> **Status: Phase 4 of 7.** Daemon, event log, live feed, chat, phone alerts, cloud watcher,
+> key pool and model router, memory, projects, file search, and GitHub / LeetCode / Gmail /
+> Calendar / Tasks connectors work today.
 
 ## Architecture
 
@@ -83,7 +84,7 @@ Keys are stored in Windows Credential Manager (service `buddy-agent`). The route
 
 | task | default route |
 |---|---|
-| chat | groq → gemini → ollama |
+| chat | groq (gpt-oss-120b) → gemini (flash-latest) → ollama |
 | quick | groq-fast → ollama |
 | long (or chat over 30k chars) | gemini → groq → ollama |
 | classify | ollama → groq-fast |
@@ -116,6 +117,29 @@ every `reindex_hours` (default 6).
 Buddy reads only the `[files] roots` folders and always skips `.ssh`, `.env`, keys,
 certificates, password stores, browser profiles, `AppData`, `node_modules` and `.git`.
 Text is redacted before it is stored.
+
+## Connectors
+
+```powershell
+buddy brief                 # today's events, tasks, important mail, LeetCode, GitHub
+buddy github                # repos, CI, stale branches, open PRs, review requests
+buddy leetcode              # streak, weak topics, suggested next problem
+buddy google login          # one-time browser sign-in for Gmail, Calendar, Tasks
+buddy mail                  # important unread; or: buddy mail "hackathon newer_than:7d"
+buddy calendar --days 7
+buddy tasks
+```
+
+Setup: put your LeetCode username under `[leetcode]` in `~/.buddy/config.toml`; add a
+GitHub token with `buddy keys add github`; save the Google OAuth client (Desktop app) as
+`~/.buddy/credentials.json`, then `buddy google login`. The Google refresh token is stored
+in Windows Credential Manager. While the OAuth app is in Testing, Google expires the
+sign-in after 7 days; Buddy tells you to run `buddy google login` again.
+
+Chat pulls in only the connector a question is about ("any important emails?", "is my CI
+green?", "what's on my calendar tomorrow?"). Mail stays on the local model. Results are
+cached for `[connectors] cache_minutes`. Writing to Gmail (drafts only), Calendar and
+Tasks exists in code but runs only after you approve a card (Phase 5).
 
 ## Phone alerts (ntfy)
 
@@ -153,7 +177,7 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 1. ✅ Foundation: daemon, event logger, `buddy watch`, `buddy chat` with a local model
 2. ✅ Router and keys: Groq, Gemini, key pool, usage budgets
 3. ✅ Memory and files: profile, repo scanner, file search
-4. Connectors: GitHub and LeetCode, then Gmail and Calendar
+4. ✅ Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. Scout and approvals: hackathon flow and the Inbox
 6. Robot and voice: floating animated robot, push-to-talk with faster-whisper
 7. Polish: demo mode, architecture diagram, one-command install

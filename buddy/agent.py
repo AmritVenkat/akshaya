@@ -16,7 +16,11 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from buddy.events import EventLog
+from buddy.connectors import github as gh
+from buddy.connectors import google as gg
+from buddy.connectors import leetcode as lc
 from buddy.files import FileIndex
+from buddy.hub import ConnectorError, Hub, brief_text
 from buddy.llm import ModelError
 from buddy.memory import Memory
 from buddy.projects import project_detail
@@ -36,17 +40,28 @@ FILE_INTENT = re.compile(
     r"|search (my|for)|in my (files|notes|docs|documents|code|downloads)|look (for|up))\b",
     re.I,
 )
+GITHUB_INTENT = re.compile(r"\b(github|pull requests?|PRs?|CI|workflows?|issues?|"
+                           r"stale branch(es)?|my repos?)\b", re.I)
+LEETCODE_INTENT = re.compile(r"\b(leet ?code|streak|dsa|next problem|practice problem)\b", re.I)
+MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|inbox|gmail)\b", re.I)
+CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|tomorrow|"
+                        r"this week|free time)\b", re.I)
+TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
+BRIEF_INTENT = re.compile(r"\b(brief|briefing|my day|what'?s up today|catch me up)\b", re.I)
+
 REMEMBER = re.compile(r"^\s*(please\s+)?remember( that)?\s+(?P<fact>.+)$", re.I | re.S)
 
 
 class Agent:
     def __init__(self, log: EventLog, router: Router, memory: Memory | None = None,
-                 files: FileIndex | None = None, allow_cloud_snippets: bool = False):
+                 files: FileIndex | None = None, allow_cloud_snippets: bool = False,
+                 hub: Hub | None = None):
         self.log = log
         self.router = router
         self.memory = memory
         self.files = files
         self.allow_cloud_snippets = allow_cloud_snippets
+        self.hub = hub
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
                    task: str = "chat") -> int:
@@ -102,6 +117,12 @@ class Agent:
                 system += ("\n\nFile search results for the user's question (cite the paths):\n"
                            + "\n".join(blocks))
 
+        if self.hub:
+            extra, private = await self._connector_context(user_text, emit)
+            if extra:
+                system += "\n\n" + extra
+            has_file_content = has_file_content or private
+
         if has_file_content and not self.allow_cloud_snippets and task != "private":
             task = "private"
 
@@ -138,6 +159,36 @@ class Agent:
         )
         await send({"type": "done", "run_id": run_id, "text": "".join(answer)})
         return run_id
+
+    async def _connector_context(self, text: str, emit) -> tuple[str, bool]:
+        """Fetch only the connectors the question is about. Returns (text, is_private)."""
+        blocks: list[str] = []
+        private = False
+
+        async def add(source: str, coro, render) -> None:
+            try:
+                data = await coro
+                blocks.append(f'<data source="{source}">\n{_esc(render(data))}\n</data>')
+            except ConnectorError as e:
+                blocks.append(f"({source} unavailable: {e})")
+
+        if BRIEF_INTENT.search(text):
+            await add("brief", self.hub.brief(emit), brief_text)
+            return "Live data for the user's day:\n" + "\n".join(blocks), True
+        if GITHUB_INTENT.search(text):
+            await add("github", self.hub.github(emit), gh.summary_text)
+        if LEETCODE_INTENT.search(text):
+            await add("leetcode", self.hub.leetcode(emit), lambda d: lc.summary_text(*d))
+        if MAIL_INTENT.search(text):
+            await add("gmail", self.hub.mail(None, 10, emit), gg.mail_text)
+            private = True  # mail stays on the local model
+        if CAL_INTENT.search(text):
+            await add("calendar", self.hub.calendar(7, emit), gg.calendar_text)
+        if TASK_INTENT.search(text):
+            await add("tasks", self.hub.tasks(emit), gg.tasks_text)
+        if not blocks:
+            return "", False
+        return "Live data from the user's accounts:\n" + "\n".join(blocks), private
 
     async def summarize(self, messages: list[dict], trigger: str = "you") -> str | None:
         """Turn a finished chat into a 2-3 sentence note for memory."""

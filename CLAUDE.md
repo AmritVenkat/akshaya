@@ -8,6 +8,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - `buddy/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
 - `buddy/keys.py` secrets only in OS keyring; SQLite holds labels/status.
 - `buddy/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
+- `buddy/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval); `buddy/hub.py` caching + events; `cli_connectors.py` views.
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
 - Runtime data lives in `~/.buddy` (override with `BUDDY_HOME`; tests do).
 

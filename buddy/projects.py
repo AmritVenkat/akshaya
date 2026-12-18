@@ -108,8 +108,8 @@ def repo_config_is_safe(path: Path) -> tuple[bool, str]:
 
 def _git(path: Path, *args: str, timeout: float = 15) -> str:
     _EMPTY_HOOKS.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}
+    # System config stays on: it is admin-owned and Git for Windows keeps core.autocrlf there.
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
     cmd = ["git", *SAFE_ARGS, "-c", f"core.hooksPath={_EMPTY_HOOKS}", "-C", str(path), *args]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",

@@ -20,9 +20,9 @@ DEFAULT_CONFIG = """\
 [models]
 ollama_url = "http://127.0.0.1:11434"
 local = "llama3.2:3b"
-groq = "llama-3.3-70b-versatile"
-groq_fast = "llama-3.1-8b-instant"
-gemini = "gemini-2.5-flash"
+groq = "openai/gpt-oss-120b"
+groq_fast = "openai/gpt-oss-20b"
+gemini = "gemini-flash-latest"
 
 [router]
 # Which models handle which task, tried in order. Ollama (local) is always the last resort.
@@ -56,6 +56,16 @@ embed_model = "nomic-embed-text"
 allow_cloud_snippets = false
 # Re-scan projects and re-index changed files this often (hours, 0 = never)
 reindex_hours = 6
+
+[connectors]
+# Gmail search used for "important mail" in the brief and chat
+mail_query = "is:unread category:primary newer_than:3d"
+# Reuse connector results for this many minutes (saves API calls)
+cache_minutes = 10
+
+[leetcode]
+# Your public LeetCode username (no login needed)
+username = ""
 
 [logs]
 # quiet = answers only, normal = tool calls, debug = full model input/output (secrets redacted)
@@ -107,9 +117,9 @@ class Config:
     ntfy_server: str = "https://ntfy.sh"
     ntfy_topic: str = ""
     port: int = 0
-    groq_model: str = "llama-3.3-70b-versatile"
-    groq_fast_model: str = "llama-3.1-8b-instant"
-    gemini_model: str = "gemini-2.5-flash"
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"
+    gemini_model: str = "gemini-flash-latest"
     routes: dict = field(default_factory=lambda: dict(DEFAULT_ROUTES))
     long_context_chars: int = 30000
     budgets: dict = field(default_factory=lambda: dict(DEFAULT_BUDGETS))
@@ -119,6 +129,9 @@ class Config:
     embed_model: str = "nomic-embed-text"
     allow_cloud_snippets: bool = False
     reindex_hours: float = 6
+    mail_query: str = "is:unread category:primary newer_than:3d"
+    cache_minutes: float = 10
+    leetcode_username: str = ""
     raw: dict = field(default_factory=dict)
 
 
@@ -199,6 +212,9 @@ def load() -> Config:
         embed_model=fs.get("embed_model", "nomic-embed-text"),
         allow_cloud_snippets=bool(fs.get("allow_cloud_snippets", False)),
         reindex_hours=float(fs.get("reindex_hours", 6)),
+        mail_query=raw.get("connectors", {}).get("mail_query", Config.mail_query),
+        cache_minutes=float(raw.get("connectors", {}).get("cache_minutes", 10)),
+        leetcode_username=str(raw.get("leetcode", {}).get("username", "")).strip(),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),
