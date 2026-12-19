@@ -96,6 +96,10 @@ model = "base.en"
 # cpu or cuda
 device = "cpu"
 
+[robot]
+# Lightning across the screen when a task finishes (off = the bolt stays on the robot)
+lightning = true
+
 [leetcode]
 # Your public LeetCode username (no login needed)
 username = ""
@@ -181,6 +185,7 @@ class Config:
     dictate_hotkey: str = "ctrl+alt+d"
     whisper_model: str = "base.en"
     whisper_device: str = "cpu"
+    robot_lightning: bool = True
     raw: dict = field(default_factory=dict)
 
 
@@ -289,6 +294,7 @@ def load() -> Config:
         dictate_hotkey=vo.get("dictate_hotkey", "ctrl+alt+d"),
         whisper_model=vo.get("model", "base.en"),
         whisper_device=vo.get("device", "cpu"),
+        robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

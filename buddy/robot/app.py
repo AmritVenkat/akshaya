@@ -11,16 +11,17 @@ import json
 import os
 import subprocess
 import sys
+import random
 import time
 
-from PySide6.QtCore import QObject, QPoint, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
 from buddy import client, config
 from buddy.robot.chip import MenuItem, Popover, StatusChip, humanize
-from buddy.robot.face import FaceState, reduced_motion_enabled
+from buddy.robot.face import CYAN, FaceState, bolt_path, draw_bolt, reduced_motion_enabled
 
 W, H = 140, 140
 TRANSIENT = {"happy": 2.5, "worried": 4.0}
@@ -177,6 +178,63 @@ class Bubble(QWidget):
         self.hide()
 
 
+# ---- lightning across the screen -------------------------------------------------
+
+class StrikeOverlay(QWidget):
+    """A click-through, full-screen layer that draws one lightning bolt from the top of the
+    screen down to Buddy when a task finishes. Lives ~0.55 s. The screen tint stays faint
+    and it flashes at most twice, well under the three-flashes-a-second safety limit."""
+
+    LIFE = 0.55
+
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                         | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._timer = QTimer(self, interval=16, timeout=self._tick)
+        self.start = 0.0
+        self.target = QPoint()
+        self.seed = 0
+
+    def fire(self, target: QPoint) -> None:
+        scr = QApplication.screenAt(target) or QApplication.primaryScreen()
+        g = scr.geometry()
+        self.setGeometry(g)
+        self.target = target - g.topLeft()
+        self.seed = random.randint(0, 1 << 30)
+        self.start = time.perf_counter()
+        self.show()
+        self._timer.start()
+
+    def _tick(self) -> None:
+        if time.perf_counter() - self.start > self.LIFE:
+            self._timer.stop()
+            self.hide()
+            return
+        self.update()
+
+    def paintEvent(self, e):
+        since = time.perf_counter() - self.start
+        if since < 0.07:
+            a = 1.0
+        elif since < 0.12:
+            a = 0.1
+        elif since < 0.3:
+            a = 0.9
+        else:
+            a = max(0.0, 0.9 * (1 - (since - 0.3) / (self.LIFE - 0.3)))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if since < 0.3 and a > 0.5:
+            p.fillRect(self.rect(), QColor(200, 240, 255, 14))
+        rnd = random.Random(self.seed)
+        top = QPointF(self.target.x() + rnd.uniform(-0.18, 0.18) * self.width(), -10)
+        seed = self.seed + (int(since / 0.05) % 2 if since < 0.3 else 0)
+        draw_bolt(p, bolt_path(top, QPointF(self.target), seed, 32, 70, branch=True), a, 3.0, CYAN)
+
+
 # ---- helpers ----------------------------------------------------------------------
 
 def _pos_file():
@@ -197,6 +255,9 @@ class Robot(QWidget):
         self.chip = StatusChip()
         self.chip.reduced = reduced
         self.chip.clicked.connect(lambda: self.open_panel("activity"))
+        self.chip.finished.connect(self._strike)
+        self.overlay: StrikeOverlay | None = None
+        self.lightning = config.load().robot_lightning
         self.events: collections.deque = collections.deque(maxlen=300)
         self.panel = None
         self._seen: set = set()
@@ -257,6 +318,23 @@ class Robot(QWidget):
 
     def _panel_state(self) -> dict:
         return {**self.state, "offline": not self.online}
+
+    def _strike(self) -> None:
+        """A run of work ended: lightning hits Buddy (and the screen, if allowed)."""
+        self.face.strike()
+        if self.face.reduced_motion or not self.lightning or not self.isVisible():
+            return
+        if self.overlay is None:
+            self.overlay = StrikeOverlay()
+        self.overlay.fire(self.mapToGlobal(QPoint(W // 2, 40)))
+
+    def enterEvent(self, e):
+        self.face.hover = True
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.face.hover = False
+        super().leaveEvent(e)
 
     def moveEvent(self, e):
         self.chip.place(self.frameGeometry())
@@ -329,6 +407,9 @@ class Robot(QWidget):
         self.chip.place(self.frameGeometry())
         self.chip.on_event(ev)
         self._last_type = t
+        if t == "approval_requested" or (t == "approval_answer"
+                                          and (ev.get("summary") or "").startswith("NO")):
+            self.face.shield()   # guarding: asked before acting, or a No was kept
         if t == "approval_requested":
             self.state["pending"] = self.state.get("pending", 0) + 1
         if t == "error" or ev.get("ok") is False and t != "tool_result":
@@ -431,7 +512,8 @@ class Robot(QWidget):
             MenuItem("\uE8BD", "Chat", lambda: self.open_panel("chat")),
             MenuItem("\uE715", "Inbox", lambda: self.open_panel("inbox"),
                      hint=str(pending) if pending else ""),
-            MenuItem("\uE787", "Today", lambda: self.open_panel("today")),
+            MenuItem("\uE787", "Forecast", lambda: self.open_panel("today")),
+            MenuItem("\uE72E", "Access", lambda: self.open_panel("access")),
             MenuItem("\uE81C", "Activity", lambda: self.open_panel("activity")),
         ]
         tools = [
@@ -580,5 +662,5 @@ def main(with_voice: bool = True) -> int:
     r = Robot(with_voice=with_voice)
     app.aboutToQuit.connect(r.shutdown)
     r.show()
-    r.say("Hi! Click me for the menu. Drag me anywhere.", 5)
+    r.say("⚡ Storm's ready. Click me for the menu, drag me anywhere.", 5)
     return app.exec()

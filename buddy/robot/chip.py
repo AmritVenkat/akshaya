@@ -11,12 +11,13 @@ from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, Q
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 
-INK = QColor(20, 25, 45, 242)
+INK = QColor(12, 18, 40, 244)
 LINE = QColor(255, 255, 255, 22)
 TEXT = QColor("#E6EAF7")
 MUTED = QColor("#8E98B8")
-MINT, SKY, VIOLET = QColor("#7CF5D0"), QColor("#6AA8FF"), QColor("#B49CFF")
-AMBER, CORAL = QColor("#FFB65C"), QColor("#FF8A7A")
+# storm palette: lightning cyan, volt blue, gold (names kept so callers need no change)
+MINT, SKY, VIOLET = QColor("#7FE7FF"), QColor("#9DB4FF"), QColor("#B49CFF")
+AMBER, CORAL = QColor("#FFC94D"), QColor("#FF8A7A")
 ICON_FONT = "Segoe Fluent Icons"
 UI_FONT = "Segoe UI Variable Text"
 
@@ -95,6 +96,7 @@ class StatusChip(QWidget):
     Click it to open the Activity view."""
 
     clicked = Signal()
+    finished = Signal()     # a run of work just ended (not on errors)
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
@@ -106,6 +108,7 @@ class StatusChip(QWidget):
         self.started = 0.0
         self.last_event = 0.0
         self.steps = 0
+        self.last_type = ""
         self.anchor: QPoint | None = None
         self.side = "left"
         self.font_ = QFont(UI_FONT, 9)
@@ -135,6 +138,7 @@ class StatusChip(QWidget):
         self.state = "error" if t == "error" else "busy"
         self.steps += 1
         self.last_event = now
+        self.last_type = t
         self.text = humanize(ev)
         self._hide_at = 0.0
         if not self.isVisible():
@@ -145,10 +149,13 @@ class StatusChip(QWidget):
     def _on_tick(self) -> None:
         now = time.time()
         quiet = now - self.last_event
-        if self.state == "busy" and quiet > 4.0:      # no new step for a while: done
+        # the answer is written or a Yes was carried out: done soon; otherwise wait for quiet
+        settle = 1.2 if self.last_type in ("model_call", "approval_answer") else 4.0
+        if self.state == "busy" and quiet > settle:
             self.state, self.text = "done", "Done"
             self._hide_at = now + 2.5
             self._fit()
+            self.finished.emit()
         if self.state == "error" and not self._hide_at:
             self._hide_at = now + 6.0
         if self._hide_at and now >= self._hide_at:

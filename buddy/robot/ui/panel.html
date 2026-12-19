@@ -21,7 +21,8 @@
     <button class="tab" data-tab="activity" role="tab"><i>&#xE81C;</i><span>Activity</span></button>
     <button class="tab" data-tab="chat" role="tab"><i>&#xE8BD;</i><span>Chat</span></button>
     <button class="tab" data-tab="inbox" role="tab"><i>&#xE715;</i><span>Inbox</span><b class="count" id="inboxCount" hidden></b></button>
-    <button class="tab" data-tab="today" role="tab"><i>&#xE787;</i><span>Today</span></button>
+    <button class="tab" data-tab="today" role="tab"><i>&#xE787;</i><span>Forecast</span></button>
+    <button class="tab" data-tab="access" role="tab"><i>&#xE72E;</i><span>Access</span></button>
   </nav>
 
   <div class="side-foot">
@@ -91,9 +92,20 @@
     </header>
     <div class="scroll" id="today"></div>
   </section>
+
+  <!-- Access -->
+  <section class="view" id="view-access">
+    <header class="head">
+      <h1>Access</h1>
+      <p class="sub">What Buddy can reach. Nothing is changed in your accounts without your Yes.</p>
+      <div class="head-actions"><button class="chip" id="refreshAccess"><i>&#xE72C;</i>Refresh</button></div>
+    </header>
+    <div class="scroll" id="access"></div>
+  </section>
 </main>
 
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="panel.js"></script>
+<div id="strike" aria-hidden="true"></div>
 </body>
 </html>

@@ -1,19 +1,20 @@
-/* Buddy app window. Calm night-indigo; the aurora gradient is reserved for "working". */
+/* Buddy app window. Storm navy; lightning (cyan to white to volt) is reserved for "working",
+   gold marks what needs you. */
 :root {
-  --bg: #12172A;
-  --side: #0F1426;
-  --raise: #1A2139;
-  --raise-2: #222A46;
+  --bg: #0E1430;
+  --side: #0A1026;
+  --raise: #161F3E;
+  --raise-2: #1E2850;
   --line: rgba(170, 185, 230, .12);
   --text: #E6EAF7;
   --muted: #8E98B8;
   --faint: #5F6886;
-  --mint: #7CF5D0;
-  --sky: #6AA8FF;
+  --mint: #7FE7FF;   /* lightning cyan */
+  --sky: #9DB4FF;    /* volt */
   --violet: #B49CFF;
-  --amber: #FFB65C;
+  --amber: #FFC94D;  /* gold */
   --coral: #FF8A7A;
-  --aurora: linear-gradient(90deg, var(--mint), var(--sky), var(--violet), var(--mint));
+  --aurora: linear-gradient(90deg, var(--mint), #EAF9FF, var(--sky), var(--mint));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -33,7 +34,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 button:focus-visible, textarea:focus-visible, input:focus-visible + .track {
   outline: 2px solid var(--sky); outline-offset: 2px;
 }
-::selection { background: rgba(106, 168, 255, .35); }
+::selection { background: rgba(157, 180, 255, .35); }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: rgba(170, 185, 230, .16); border-radius: 8px; border: 3px solid var(--bg); }
 
@@ -53,8 +54,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible + .track {
 /* the small pebble, with the orbit ring when busy */
 .orb {
   position: relative; flex: none; width: 40px; height: 36px; border-radius: 14px;
-  background: linear-gradient(180deg, #34406C, #161C34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 2px 6px rgba(0, 0, 0, .35);
+  background: linear-gradient(180deg, #31437D, #0D1430);
+  box-shadow: inset 0 3px 0 var(--amber), inset 0 4px 0 rgba(0, 0, 0, .25), 0 2px 6px rgba(0, 0, 0, .35);
   display: flex; gap: 6px; align-items: center; justify-content: center;
   --glow: var(--mint);
 }
@@ -99,7 +100,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible + .track {
   border-radius: 10px; color: var(--muted); border: 1px solid var(--line);
   transition: color 150ms ease, border-color 150ms ease;
 }
-.quiet.on { color: var(--mint); border-color: rgba(124, 245, 208, .35); }
+.quiet.on { color: var(--mint); border-color: rgba(127, 231, 255, .35); }
 .switch { display: flex; align-items: center; gap: 10px; padding: 6px 10px; color: var(--muted); cursor: pointer; font-size: 13px; }
 .switch input { position: absolute; opacity: 0; }
 .track {
@@ -183,7 +184,7 @@ main { position: relative; min-width: 0; }
 .md code { font: 12.5px/1.4 "Cascadia Code", Consolas, monospace; background: var(--raise); padding: 2px 5px; border-radius: 5px; }
 .md pre { background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; }
-.md a { color: var(--sky); text-decoration: none; border-bottom: 1px solid rgba(106, 168, 255, .35); cursor: pointer; }
+.md a { color: var(--sky); text-decoration: none; border-bottom: 1px solid rgba(157, 180, 255, .35); cursor: pointer; }
 .thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
 .thinking .dotring {
   width: 14px; height: 14px; border-radius: 50%;
@@ -202,21 +203,21 @@ main { position: relative; min-width: 0; }
   padding: 8px 14px; border-radius: 18px; background: var(--raise); border: 1px solid var(--line);
   color: var(--text); font-size: 13px; transition: border-color 150ms ease;
 }
-@media (hover: hover) and (pointer: fine) { .pill:hover { border-color: rgba(124, 245, 208, .4); } }
+@media (hover: hover) and (pointer: fine) { .pill:hover { border-color: rgba(127, 231, 255, .4); } }
 
 .composer {
   display: flex; gap: 10px; align-items: flex-end; margin: 0 auto 22px; width: min(720px, calc(100% - 72px));
   background: var(--raise); border: 1px solid var(--line); border-radius: 18px; padding: 8px 8px 8px 16px;
   transition: border-color 150ms ease;
 }
-.composer:focus-within { border-color: rgba(106, 168, 255, .5); }
+.composer:focus-within { border-color: rgba(157, 180, 255, .5); }
 .composer textarea {
   flex: 1; resize: none; border: 0; outline: 0; background: none; color: var(--text);
   font: 14px/1.5 var(--ui); min-height: 33px; max-height: 160px; padding: 6px 0;
 }
 .composer textarea:focus-visible { outline: 0; }
 .send {
-  width: 36px; height: 36px; border-radius: 12px; background: var(--mint); color: #08261C;
+  width: 36px; height: 36px; border-radius: 12px; background: var(--mint); color: #062631;
   display: grid; place-items: center; transition: opacity 150ms ease, transform 120ms var(--ease-out);
 }
 .send:disabled { opacity: .35; cursor: default; }
@@ -238,7 +239,7 @@ main { position: relative; min-width: 0; }
 .plan ul { margin: 0; padding-left: 18px; color: var(--muted); }
 .actions { display: flex; gap: 8px; }
 .btn { height: 36px; padding: 0 16px; border-radius: 10px; font-weight: 600; font-size: 13px; transition: transform 120ms var(--ease-out), background-color 150ms ease; }
-.btn.yes { background: var(--mint); color: #08261C; }
+.btn.yes { background: var(--mint); color: #062631; }
 .btn.no { background: var(--raise-2); color: var(--text); }
 .btn.ghost { color: var(--muted); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -271,3 +272,40 @@ main { position: relative; min-width: 0; }
   .caret::after { animation: none; }
   @keyframes fadein { from { opacity: 0; } }
 }
+
+/* ---- storm effects -------------------------------------------------------- */
+/* a run of work finished: one bolt from the top of the window onto Buddy's orb */
+#strike { position: fixed; inset: 0; pointer-events: none; z-index: 50; opacity: 0; }
+#strike svg { width: 100%; height: 100%; overflow: visible; }
+#strike polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#strike .glow { stroke: rgba(127, 231, 255, .35); stroke-width: 9; }
+#strike .core { stroke: #EAF9FF; stroke-width: 2; }
+#strike.on { animation: strike 600ms linear forwards; }
+#strike.on::after { content: ""; position: fixed; inset: 0; background: rgba(200, 240, 255, .05); animation: flash 300ms linear forwards; }
+@keyframes strike {
+  0% { opacity: 1; } 12% { opacity: 1; } 13% { opacity: .1; } 20% { opacity: .1; }
+  21% { opacity: 1; } 50% { opacity: .9; } 100% { opacity: 0; }
+}
+@keyframes flash { 0% { opacity: 1; } 20% { opacity: 0; } 35% { opacity: .8; } 100% { opacity: 0; } }
+.orb.struck .eye { background: #EAF9FF; }
+
+/* a card arrived: the badge pulses gold once, like Buddy's shield */
+.count.pulse { animation: shield 900ms var(--ease-out); }
+@keyframes shield {
+  0% { box-shadow: 0 0 0 0 rgba(255, 201, 77, .7); transform: scale(1.18); }
+  100% { box-shadow: 0 0 0 10px rgba(255, 201, 77, 0); transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #strike { display: none; }
+  .count.pulse { animation: none; }
+}
+
+/* ---- access ----------------------------------------------------------------- */
+.grant { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center; padding: 10px 0; }
+.grant + .grant { border-top: 1px solid var(--line); }
+.grant b { font-weight: 600; }
+.grant .why { grid-column: 1; color: var(--muted); font-size: 13px; }
+.grant .state { grid-row: 1 / span 2; grid-column: 2; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--raise-2); color: var(--muted); }
+.grant .state.on { color: #062631; background: var(--mint); }
+.grant .state.gold { color: #2A1A04; background: var(--amber); }
+.grant .btn { grid-row: 1 / span 2; grid-column: 2; }

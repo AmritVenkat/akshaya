@@ -141,7 +141,11 @@ class Scout:
 
         # Web search
         results: list[dict] = []
-        for q in self._queries():
+        if self.router.privacy:   # local-only mode: the search words would leave the laptop
+            await emit("tool_result", "web.search skipped: local-only mode is on",
+                       tool="web.search")
+            notes.append("web search skipped (local-only mode)")
+        for q in ([] if self.router.privacy else self._queries()):
             await emit("tool_call", f'web.search "{q}"', tool="web.search")
             try:
                 hits = await asyncio.to_thread(web_search, self.keys, q, 8)

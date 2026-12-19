@@ -101,6 +101,7 @@ function showTab(name) {
   localStorage.setItem("tab", name);
   if (name === "inbox") loadInbox();
   if (name === "today" && !loaded.today) loadToday();
+  if (name === "access") loadAccess();
   if (name === "chat") setTimeout(() => $("#input").focus(), 0);
 }
 window.showTab = showTab;
@@ -121,8 +122,62 @@ function onWork(ev) {
   if (l) l.textContent = live.text + "…";
 }
 function busy() { return Date.now() - live.last < 4000; }
+
+// ---- storm effects ---------------------------------------------------------------
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+function boltPoints(x0, y0, x1, y1, segs, jitter) {
+  // midpoint displacement: each split nudges the middle sideways, less each level
+  let pts = [[x0, y0], [x1, y1]];
+  let off = jitter;
+  while (pts.length - 1 < segs) {
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+      const dx = bx - ax, dy = by - ay, ln = Math.hypot(dx, dy) || 1;
+      const d = (Math.random() * 2 - 1) * off;
+      out.push([(ax + bx) / 2 - dy / ln * d, (ay + by) / 2 + dx / ln * d], [bx, by]);
+    }
+    pts = out;
+    off *= 0.55;
+  }
+  return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+}
+
+function strike() {
+  if (reduced.matches || document.hidden) return;
+  const box = $("#strike");
+  const orb = $("#orb").getBoundingClientRect();
+  const x1 = orb.left + orb.width / 2, y1 = orb.top + 4;
+  const x0 = x1 + 120 + Math.random() * innerWidth * 0.4;
+  const pts = boltPoints(x0, -10, x1, y1, 32, 60);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const cls of ["glow", "core"]) {
+    const pl = document.createElementNS(ns, "polyline");
+    pl.setAttribute("points", pts);
+    pl.setAttribute("class", cls);
+    svg.append(pl);
+  }
+  box.replaceChildren(svg);
+  box.classList.remove("on");
+  void box.offsetWidth;            // restart the animation
+  box.classList.add("on");
+  $("#orb").classList.add("struck");
+  setTimeout(() => $("#orb").classList.remove("struck"), 600);
+}
+
+function pulseBadge() {
+  const c = $("#inboxCount");
+  c.classList.remove("pulse");
+  void c.offsetWidth;
+  c.classList.add("pulse");
+}
+let wasBusy = false;
 function renderLive() {
   const b = busy();
+  if (wasBusy && !b) strike();      // a run of work just ended
+  wasBusy = b;
   const orb = $("#orb");
   orb.classList.toggle("busy", b);
   orb.classList.toggle("needs", !b && (live.state.pending || 0) > 0);
@@ -216,7 +271,10 @@ function applyFilter(node) {
 function onEvent(ev) {
   addEvent(ev, true);
   if (WORK.has(ev.type)) onWork(ev);
-  if (ev.type === "approval_requested") onState({ ...live.state, pending: (live.state.pending || 0) + 1 });
+  if (ev.type === "approval_requested") {
+    onState({ ...live.state, pending: (live.state.pending || 0) + 1 });
+    pulseBadge();
+  }
 }
 
 // ---- chat -------------------------------------------------------------------------------
@@ -429,6 +487,74 @@ async function loadToday(force) {
   box.append(el("div", { class: "today-grid" }, left, right));
 }
 
+// ---- access ---------------------------------------------------------------------------
+const SCOPE_WORDS = {
+  "https://www.googleapis.com/auth/gmail.readonly": "Read your Gmail",
+  "https://www.googleapis.com/auth/gmail.compose": "Write Gmail drafts, only after your Yes (Google's permission would also allow sending; Buddy never sends)",
+  "https://www.googleapis.com/auth/calendar.events": "Add calendar events, only after your Yes",
+  "https://www.googleapis.com/auth/tasks": "Read your tasks and add new ones after your Yes",
+};
+function grant(title, why, state, cls) {
+  return el("div", { class: "grant" }, el("b", { text: title }), el("span", { class: "why", text: why }),
+    typeof state === "string" ? el("span", { class: "state " + (cls || ""), text: state }) : state);
+}
+const usable = (ks) => ks.filter((k) => k.available).length;
+
+async function loadAccess() {
+  if (!bridge) return;            // the channel calls showTab again once it is up
+  const box = $("#access");
+  box.replaceChildren(el("div", { class: "skeleton" }), el("div", { class: "skeleton" }));
+  const res = await once("access", {});
+  box.replaceChildren();
+  if (res.type !== "access") { box.append(problem({ error: res.message })); return; }
+  const a = res.access;
+
+  const ai = block("AI models");
+  ai.append(
+    grant("Groq", a.privacy ? "Off while Local only is on" : "Chat and quick answers (your messages are sent to Groq)",
+      `${usable(a.models.groq)} key${usable(a.models.groq) === 1 ? "" : "s"}`, a.privacy ? "" : "on"),
+    grant("Gemini", a.privacy ? "Off while Local only is on" : "Backup when Groq is busy",
+      `${usable(a.models.gemini)} key${usable(a.models.gemini) === 1 ? "" : "s"}`, a.privacy ? "" : "on"),
+    grant(`Local model (${a.models.local})`, "Runs on this laptop. Files, mail and private chats always stay here.", "always", "on"),
+    grant("Local only", a.privacy_forced ? "Turned on in config.toml" : "Everything stays on this laptop: no cloud AI, no web search",
+      a.privacy ? "on" : "off", a.privacy ? "gold" : ""));
+  box.append(ai);
+
+  const g = block("Google");
+  if (a.google.connected) {
+    const off = el("button", { class: "btn no", text: "Disconnect" });
+    off.addEventListener("click", () => {
+      off.disabled = true;
+      call("google_logout", {}, () => { loaded.today = false; loadAccess(); });
+    });
+    g.append(grant("Signed in", "Saved in Windows Credential Manager. Disconnect forgets it on this laptop.", off));
+    for (const s of a.google.scopes) g.append(grant(SCOPE_WORDS[s] || s, "", "allowed", "on"));
+    g.append(el("p", { class: "note" }, "To remove the permission at Google too, open ",
+      el("a", { dataset: { url: "https://myaccount.google.com/permissions" }, text: "your Google account permissions" }), "."));
+  } else {
+    g.append(grant("Not connected", a.google.client_file ? "Run: buddy google login" : "Needs your OAuth client file in .buddy\\credentials.json", "off"));
+  }
+  box.append(g);
+
+  const o = block("Other services");
+  o.append(
+    grant("GitHub", "Reads your repos, PRs, issues and CI. Creates nothing.", usable(a.github) ? "token saved" : "off", usable(a.github) ? "on" : ""),
+    grant("LeetCode", a.leetcode ? `Public profile of ${a.leetcode}. No login.` : "No username set", a.leetcode ? "public" : "off", a.leetcode ? "on" : ""),
+    grant("Web search", a.privacy ? "Skipped while Local only is on" : "Hackathon search with Tavily or Brave (fixed search words, not your messages)",
+      `${usable(a.search.tavily) + usable(a.search.brave)} keys`, a.privacy ? "" : "on"),
+    grant("Phone (ntfy)", a.phone.ntfy ? (a.phone.approvals ? "Alerts and Yes/No buttons" : "Alerts only") : "Set ntfy_topic in config.toml",
+      a.phone.ntfy ? "on" : "off", a.phone.ntfy ? "on" : ""));
+  box.append(o);
+
+  const f = block("Your files");
+  f.append(
+    grant("Folders Buddy may search", a.files.roots.join(", "), "read only", "on"),
+    grant("File text to cloud AI", a.files.cloud_snippets ? "Allowed in config.toml" : "Never: file text only goes to the local model",
+      a.files.cloud_snippets ? "allowed" : "blocked", a.files.cloud_snippets ? "gold" : "on"),
+    el("p", { class: "note", text: "Keys, .env files, SSH keys and password stores are skipped even inside these folders." }));
+  box.append(f);
+}
+
 // ---- wiring -----------------------------------------------------------------------------
 function wire() {
   for (const t of $$(".tab")) t.addEventListener("click", () => showTab(t.dataset.tab));
@@ -448,7 +574,10 @@ function wire() {
   $("#newChat").addEventListener("click", newChat);
   $("#scoutBtn").addEventListener("click", runScout);
   $("#refreshToday").addEventListener("click", () => loadToday(true));
-  $("#privacy").addEventListener("change", (e) => call("privacy", { on: e.target.checked }));
+  $("#refreshAccess").addEventListener("click", loadAccess);
+  $("#privacy").addEventListener("change", (e) => call("privacy", { on: e.target.checked }, () => {
+    if ($("#view-access").classList.contains("on")) loadAccess();
+  }));
   $("#focusBtn").addEventListener("click", () => {
     if (live.state.timer) call("timer", { action: "stop" });
     else call("timer", { action: "start", minutes: 25, label: "Focus", focus: true, by: "robot" });

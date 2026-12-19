@@ -500,6 +500,37 @@ class Daemon:
             task = "chat"
         await self.agent.chat(clean, params.get("trigger", "you"), send, task=task)
 
+    async def _m_access(self, params, send, reader) -> None:
+        """What Buddy can reach right now, for the Access view. Labels only, never secrets."""
+        from buddy.connectors import google as gg
+
+        def keys(provider: str) -> list[dict]:
+            return [{"label": k.label, "available": k.available} for k in self.keys.list(provider)]
+
+        await send({"type": "access", "access": {
+            "privacy": self.router.privacy,
+            "privacy_forced": self.cfg.privacy,
+            "models": {"groq": keys("groq"), "gemini": keys("gemini"),
+                       "local": self.cfg.local_model},
+            "google": {"client_file": gg.client_file().exists(), "connected": gg.is_connected(),
+                       "scopes": list(gg.SCOPES)},
+            "github": keys("github"),
+            "search": {"tavily": keys("tavily"), "brave": keys("brave")},
+            "phone": {"ntfy": bool(self.cfg.ntfy_topic), "approvals": self.cfg.phone_approvals},
+            "files": {"roots": list(self.cfg.file_roots),
+                      "cloud_snippets": self.cfg.allow_cloud_snippets},
+            "leetcode": self.cfg.leetcode_username,
+        }})
+
+    async def _m_google_logout(self, params, send, reader) -> None:
+        """Forget the saved Google sign-in on this laptop (the token in the keyring)."""
+        from buddy.connectors import google as gg
+
+        gg.logout()
+        self.hub.invalidate()
+        self.log.emit("system", "google sign-in removed from this laptop", trigger="you")
+        await send({"type": "ok", "message": "Google disconnected on this laptop."})
+
     async def _m_privacy(self, params, send, reader) -> None:
         if "on" in params:
             self.router.set_privacy(bool(params["on"]))

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import time
 
@@ -80,7 +81,7 @@ def test_robot_moods_render_offscreen():
         p.end()
     # springs settle: an idle robot stops asking for 30 fps
     f = FaceState()
-    f.blink_at = f.glance_at = 1e9
+    f.blink_at = f.glance_at = f.spark_at = 1e9
     for _ in range(200):
         moving = f.step(1 / 30)
     assert moving is False
@@ -94,3 +95,18 @@ def test_doctor_never_raises_and_reports_daemon_down():
     areas = {r[1]: r for r in rows}
     assert areas["daemon"][0] == doctor.BAD and "buddy daemon start" in areas["daemon"][3]
     assert "config" in areas and "storage" in areas
+
+
+def test_access_lists_labels_never_secrets():
+    d = _daemon()
+    d.keys.add("groq", "main", "gsk_" + "x" * 40)
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    asyncio.run(d._m_access({}, send, None))
+    a = out[0]["access"]
+    assert a["models"]["groq"] == [{"label": "main", "available": True}]
+    assert "gsk_" not in json.dumps(out)
+    assert a["google"]["scopes"] and a["privacy"] is False

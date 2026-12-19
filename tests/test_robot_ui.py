@@ -55,3 +55,30 @@ def test_humanize_failed_step_says_what_broke():
     ev = {"type": "tool_result", "ok": False,
           "summary": "calendar.upcoming failed: Google isn't connected. Run: buddy google login"}
     assert humanize(ev) == "Reading your calendar didn't work: Google isn't connected"
+
+
+def test_strike_and_shield_animate_then_settle():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+
+    from buddy.robot.face import FaceState
+
+    QGuiApplication.instance() or QGuiApplication([])
+    f = FaceState()
+    f.blink_at = f.glance_at = f.spark_at = 1e9
+    f.strike()
+    f.shield()
+    assert f.step(1 / 30) is True            # the strike and shield are drawn
+    img = QImage(140, 140, QImage.Format_ARGB32)
+    p = QPainter(img)
+    f.paint(p, 140, 140)
+    p.end()
+    for _ in range(120):
+        moving = f.step(1 / 30)
+    assert moving is False                   # and then he goes quiet again
+
+    calm = FaceState(reduced_motion=True)
+    calm.strike()
+    assert calm.strike_t < 0                 # reduced motion: no bolt, only an eye flare
+    assert calm.flare_t == calm.t

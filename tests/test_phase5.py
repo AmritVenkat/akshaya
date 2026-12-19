@@ -226,3 +226,19 @@ def test_chat_task_request_becomes_card_not_write(monkeypatch):
     assert out[-1]["type"] == "done" and "card #" in out[-1]["text"]
     assert ap.list()[0]["title"] == "Email the professor"
     assert called == []  # nothing written before Yes
+
+
+def test_local_only_mode_skips_web_search(monkeypatch):
+    cfg, log, ks, router, mem, ap, hub, _ = setup({"Extract hackathons": "[]",
+                                                  "You rank hackathons": "[]"})
+    searched = []
+    monkeypatch.setattr(scout_mod, "web_search", lambda *a: searched.append(a) or [])
+
+    async def no_mail(*a, **k):
+        return []
+
+    monkeypatch.setattr(hub, "mail", no_mail)
+    router.set_privacy(True)
+    res = asyncio.run(Scout(cfg, router, ks, ap, mem, hub, log).run("you", dry_run=True))
+    assert searched == []                      # nothing left the laptop
+    assert any("local-only" in n for n in res["notes"])

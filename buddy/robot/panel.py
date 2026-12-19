@@ -26,7 +26,7 @@ UI_DIR = Path(__file__).with_name("ui")
 # what the page may ask the daemon for (no shutdown, no key or file-index admin)
 ALLOWED = {"chat", "inbox", "decide", "brief", "tasks", "calendar", "leetcode", "github",
            "mail", "scout", "timer", "capture", "privacy", "robot_state", "status",
-           "google_changed", "chat_end"}
+           "google_changed", "chat_end", "access", "google_logout"}
 
 
 class Bridge(QObject):

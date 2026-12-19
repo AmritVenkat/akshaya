@@ -207,15 +207,19 @@ buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 buddy voice test                   # 5 s mic check: shows what Whisper heard
 ```
 
-Click Buddy for the menu: Chat, Inbox, Today, Activity, Focus 25 min, Talk to Buddy, Quick
-note, Local only, Hide for an hour. The header line says what he is doing right now. Drag him
+Buddy is a storm guardian: a navy robot with a gold winged helmet, a cape and lightning-blue
+eyes (an original design). Click him for the menu: Chat, Inbox, Forecast, Access, Activity,
+Focus 25 min, Talk to Buddy, Quick note, Local only, Hide for an hour. The header line says what he is doing right now. Drag him
 anywhere and he remembers the spot. He is only a face for the daemon, so closing him stops
 nothing.
 
-**While he works you can see it.** A glowing ring orbits him, his eyes scan, and a small chip
+**While he works you can see it.** Thinking charges him up (energy streaks pull in, arcs
+crackle round a storm ring); working spins the ring fast with lightning racing along it. His
+eyes scan, and a small chip
 next to him says the current step in plain words with a seconds counter ("Searching the web:
 hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades out when the
-work ends. Click the chip to see every step.
+work ends, and a lightning bolt strikes his helmet (and the screen, briefly; turn that
+off with `[robot] lightning = false`). Click the chip to see every step.
 
 **The Buddy window** replaces reading output in a terminal (`buddy robot`, then any menu item):
 
@@ -224,18 +228,24 @@ work ends. Click the chip to see every step.
 | Activity | Every step Buddy takes, live, grouped by request; "Problems" shows only failures |
 | Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
-| Today | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
+| Forecast | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
+| Access | What Buddy can reach: AI models and key labels, Google permissions in plain words (with Disconnect), GitHub, LeetCode, web search, phone, which folders he may read |
 
 The page only talks to the daemon through a fixed list of read and decide methods; links
 open in your normal browser, and nothing from the web is loaded into the window.
 
 His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
-**thinking** / **working** (orbit ring, scanning eyes), **needs you** (amber eyes, badge =
-cards waiting), **happy** (hops after a Yes or a finished timer), **worried** (something due
-within a day or an error), **asleep** (night hours, focus mode, or daemon off). Motion uses
+**thinking** / **working** (thunder charge / spinning storm ring, scanning eyes), **needs
+you** (gold eyes, badge = cards waiting), **happy** (wings flare, a hop), **worried**
+(something due within a day or an error), **asleep** (night hours, focus mode, or daemon
+off). A gold hex **shield** pulses when he asks before acting or a No is kept; hover over him
+and an energy orb circles him; idle, his eyes throw a small spark now and then. Motion uses
 damped springs so moods blend without jumps; with Windows "Show animations" off he keeps
-still and shows moods by color and face only. He redraws at 30 fps while moving and drops
+still and shows moods by color and face only (no bolts, sparks or orb). He redraws at 30 fps while moving and drops
 to 6-12 fps at rest.
+
+**Local only** (menu or window switch) keeps everything on this laptop: chat uses the local
+model, and the hackathon scout skips Tavily/Brave web search. The Access tab shows which.
 
 Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Buddy answers in a
 speech bubble. Hold **Ctrl+Alt+D** to dictate: the cleaned text is typed into whatever app
@@ -281,6 +291,11 @@ roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 - The daemon listens on 127.0.0.1 only and rejects requests without its per-start token.
 - Text from files, mail and web pages is treated as data, never as instructions.
 - Logs stay local and are pruned after `retention_days` (default 90).
+- Sends, calendar/task writes and file writes outside `~/.buddy` happen only after your Yes on
+  a card. Gmail is drafts only: Buddy never sends mail.
+- There is no shell tool: the model cannot run commands on your laptop.
+- CI runs `pip-audit` (known-vulnerable dependencies) and gitleaks (secrets anywhere in the git
+  history) on every push.
 
 ## Roadmap
 
