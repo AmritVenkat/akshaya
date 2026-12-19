@@ -16,8 +16,9 @@ token.json
 .env
 .env.*
 
-# Local runtime data (Buddy keeps it in ~/.buddy, but just in case)
+# Local runtime data (Akshaya keeps it in ~/.akshaya, but just in case)
 .buddy/
+.akshaya/
 logs/
 *.sqlite3
 *.db

@@ -56,7 +56,7 @@ def due_alerts(data: dict, now: datetime) -> list[dict]:
         silent = now - parse_time(updated)
         if HEARTBEAT_AFTER <= silent < HEARTBEAT_AFTER + WINDOW:
             out.append({
-                "title": "Buddy is offline",
+                "title": "Akshaya is offline",
                 "message": "Your laptop hasn't checked in for 12 hours. Deadline alerts still run here.",
                 "priority": "low",
                 "click": None,
@@ -88,7 +88,7 @@ def main() -> int:
     path = Path(__file__).with_name("deadlines.json")
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if os.environ.get("WATCHER_TEST") == "1":
-        send(server, topic, {"title": "Buddy watcher works", "priority": "default",
+        send(server, topic, {"title": "Akshaya watcher works", "priority": "default",
                              "message": "Test push from GitHub Actions ✅", "click": None})
         print("sent test push")
         return 0

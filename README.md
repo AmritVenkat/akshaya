@@ -1,4 +1,4 @@
-# Buddy
+# Akshaya
 
 A personal AI agent that runs on your laptop as a background service. It knows your
 projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, and asks
@@ -7,31 +7,31 @@ projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, an
 > **Status: v1.0, all 7 phases done.** Daemon, live event log, chat, key pool and model
 > router, memory, projects, file search, GitHub / LeetCode / Gmail / Calendar / Tasks,
 > hackathon scout, Yes/No inbox, phone alerts and buttons, cloud watcher, floating robot,
-> push-to-talk voice, focus timers and `buddy doctor`.
+> push-to-talk voice, focus timers and `akshaya doctor`.
 
-![Buddy's moods](docs/robot-moods.png)
+![Akshaya's moods](docs/robot-moods.png)
 
 ## Quick start
 
 ```powershell
 git clone https://github.com/AmritVenkat/buddy; cd buddy
 powershell -ExecutionPolicy Bypass -File .\install.ps1
-buddy keys add groq      # paste a free key from console.groq.com (hidden input)
-buddy robot
+akshaya keys add groq      # paste a free key from console.groq.com (hidden input)
+akshaya robot
 ```
 
-`install.ps1` makes the venv, installs Buddy with the robot and voice extras, pulls the
-local models, runs `buddy init`, puts `buddy` on your PATH, starts the daemon and runs
-`buddy doctor`, which lists anything left to set up with the exact fix.
+`install.ps1` makes the venv, installs Akshaya with the robot and voice extras, pulls the
+local models, runs `akshaya init`, puts `akshaya` on your PATH, starts the daemon and runs
+`akshaya doctor`, which lists anything left to set up with the exact fix.
 
 ## 5-minute demo
 
-1. `buddy watch` in a second terminal: every step shows up live.
-2. `buddy chat` → "what's left in my projects?" (local model, your repos never leave the laptop).
-3. `buddy leetcode` → streak, weak topics, today's suggested problem.
-4. `buddy scout --dry-run` → hackathons ranked for you, nothing created.
-5. `buddy inbox` → answer a card with `d` (dry run), then `y`.
-6. `buddy timer 1 "demo"` → the robot shows the countdown, sleeps through focus, hops when done.
+1. `akshaya watch` in a second terminal: every step shows up live.
+2. `akshaya chat` → "what's left in my projects?" (local model, your repos never leave the laptop).
+3. `akshaya leetcode` → streak, weak topics, today's suggested problem.
+4. `akshaya scout --dry-run` → hackathons ranked for you, nothing created.
+5. `akshaya inbox` → answer a card with `d` (dry run), then `y`.
+6. `akshaya timer 1 "demo"` → the robot shows the countdown, sleeps through focus, hops when done.
 7. Hold **Ctrl+Alt+Space**: "what's on my plate today?" → answer in the robot's bubble.
 
 ## Architecture
@@ -44,53 +44,53 @@ Full diagram and the rules the code enforces: [docs/ARCHITECTURE.md](docs/ARCHIT
                                    ├─ scout · scheduler · timers
                                    ├─ approvals ─► actions (only after Yes)
                                    ├─ hub ─► GitHub · LeetCode · Google
-                                   └─ events ─► SQLite + JSONL ─► buddy watch / robot
+                                   └─ events ─► SQLite + JSONL ─► akshaya watch / robot
  GitHub Actions watcher (every 30 min) ─► ntfy ─► phone
 ```
 
-Runtime data lives in `~/.buddy` (never in this repo):
+Runtime data lives in `~/.akshaya` (never in this repo):
 
 | Path | What |
 |---|---|
-| `~/.buddy/config.toml` | settings (no keys, ever) |
-| `~/.buddy/buddy.sqlite3` | events, runs, keys (labels only), memory, projects, file index, cards, focus sessions |
-| `~/.buddy/logs/YYYY-MM-DD.jsonl` | the same events as plain text |
-| `~/.buddy/daemon.json` | running daemon's port and auth token (owner-only) |
-| `~/.buddy/notes/` | hackathon notes written after a Yes |
-| `~/.buddy/robot.json` | where you parked the robot |
+| `~/.akshaya/config.toml` | settings (no keys, ever) |
+| `~/.akshaya/akshaya.sqlite3` | events, runs, keys (labels only), memory, projects, file index, cards, focus sessions |
+| `~/.akshaya/logs/YYYY-MM-DD.jsonl` | the same events as plain text |
+| `~/.akshaya/daemon.json` | running daemon's port and auth token (owner-only) |
+| `~/.akshaya/notes/` | hackathon notes written after a Yes |
+| `~/.akshaya/robot.json` | where you parked the robot |
 
 ## Setup (Windows)
 
 Needs Python 3.11+, Git and [Ollama](https://ollama.com).
 
 ```powershell
-cd ~\Buddy
+cd ~\Akshaya
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 ollama pull llama3.2:3b
-buddy init
-buddy daemon start
+akshaya init
+akshaya daemon start
 ```
 
-To run `buddy` from any folder without activating the venv, `buddy init` creates
-`~/.buddy/bin/buddy.cmd`. Add that folder to your user PATH once, then open a new terminal:
+To run `akshaya` from any folder without activating the venv, `akshaya init` creates
+`~/.akshaya/bin/akshaya.cmd`. Add that folder to your user PATH once, then open a new terminal:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + "$HOME\.buddy\bin", 'User')
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + "$HOME\.akshaya\bin", 'User')
 ```
 
 ## Use it
 
 ```powershell
-buddy chat                       # talk to Buddy; tool calls show inline as dim lines
-buddy watch                      # live color feed; run it in a second terminal
-buddy log --since today          # history
-buddy log --type model_call      # only model calls
-buddy log --run 42               # replay everything one request did
-buddy usage --since 7d           # tokens per provider and key
-buddy daemon status|stop|restart
-buddy notify test                # push to your phone
+akshaya chat                       # talk to Akshaya; tool calls show inline as dim lines
+akshaya watch                      # live color feed; run it in a second terminal
+akshaya log --since today          # history
+akshaya log --type model_call      # only model calls
+akshaya log --run 42               # replay everything one request did
+akshaya usage --since 7d           # tokens per provider and key
+akshaya daemon status|stop|restart
+akshaya notify test                # push to your phone
 ```
 
 Inside chat: `/verbose quiet|normal|debug`, `/clear`, `/quit`.
@@ -98,17 +98,17 @@ Inside chat: `/verbose quiet|normal|debug`, `/clear`, `/quit`.
 ## Keys and the model router
 
 ```powershell
-buddy keys add groq --label groq1 --note "daily chat"   # paste the key; input is hidden
-buddy keys add gemini --label gem1
-buddy keys add tavily
-buddy keys list        # labels, status, tokens used today (never the secrets)
-buddy keys test        # one tiny real request per key
-buddy keys remove groq groq1
-buddy privacy on|off   # on = everything stays on the local model
+akshaya keys add groq --label groq1 --note "daily chat"   # paste the key; input is hidden
+akshaya keys add gemini --label gem1
+akshaya keys add tavily
+akshaya keys list        # labels, status, tokens used today (never the secrets)
+akshaya keys test        # one tiny real request per key
+akshaya keys remove groq groq1
+akshaya privacy on|off   # on = everything stays on the local model
 ```
 
-Keys are stored in Windows Credential Manager (service `buddy-agent`). The router in
-`~/.buddy/config.toml` decides which model handles which task:
+Keys are stored in Windows Credential Manager (service `akshaya-agent`). The router in
+`~/.akshaya/config.toml` decides which model handles which task:
 
 | task | default route |
 |---|---|
@@ -125,44 +125,44 @@ its daily token budget (`[budgets]`) it is skipped. Ollama is always the last re
 ## Memory, projects and files
 
 ```powershell
-buddy memory                                  # everything Buddy knows; nothing hidden
-buddy memory add goal "Win a hackathon before March"
-buddy memory add skill "Python, React, FastAPI"
-buddy memory edit 3 "new text"   /   buddy memory remove 3
-buddy projects --scan                         # dashboard of every git repo
-buddy projects show Helm                      # commits, branches, uncommitted, TODOs
+akshaya memory                                  # everything Akshaya knows; nothing hidden
+akshaya memory add goal "Win a hackathon before March"
+akshaya memory add skill "Python, React, FastAPI"
+akshaya memory edit 3 "new text"   /   akshaya memory remove 3
+akshaya projects --scan                         # dashboard of every git repo
+akshaya projects show Helm                      # commits, branches, uncommitted, TODOs
 ollama pull nomic-embed-text                  # once, for search by meaning
-buddy files index                             # only changed files after the first run
-buddy files search "where is the auth code"
+akshaya files index                             # only changed files after the first run
+akshaya files search "where is the auth code"
 ```
 
 In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
 that repo, and "where/which file" questions search your files. File contents keep the
 request on the local model unless `[files] allow_cloud_snippets = true`. When a chat ends,
-Buddy stores a 2–3 sentence note instead of the transcript. Projects and files re-index
+Akshaya stores a 2–3 sentence note instead of the transcript. Projects and files re-index
 every `reindex_hours` (default 6).
 
-Buddy reads only the `[files] roots` folders and always skips `.ssh`, `.env`, keys,
+Akshaya reads only the `[files] roots` folders and always skips `.ssh`, `.env`, keys,
 certificates, password stores, browser profiles, `AppData`, `node_modules` and `.git`.
 Text is redacted before it is stored.
 
 ## Connectors
 
 ```powershell
-buddy brief                 # today's events, tasks, important mail, LeetCode, GitHub
-buddy github                # repos, CI, stale branches, open PRs, review requests
-buddy leetcode              # streak, weak topics, suggested next problem
-buddy google login          # one-time browser sign-in for Gmail, Calendar, Tasks
-buddy mail                  # important unread; or: buddy mail "hackathon newer_than:7d"
-buddy calendar --days 7
-buddy tasks
+akshaya brief                 # today's events, tasks, important mail, LeetCode, GitHub
+akshaya github                # repos, CI, stale branches, open PRs, review requests
+akshaya leetcode              # streak, weak topics, suggested next problem
+akshaya google login          # one-time browser sign-in for Gmail, Calendar, Tasks
+akshaya mail                  # important unread; or: akshaya mail "hackathon newer_than:7d"
+akshaya calendar --days 7
+akshaya tasks
 ```
 
-Setup: put your LeetCode username under `[leetcode]` in `~/.buddy/config.toml`; add a
-GitHub token with `buddy keys add github`; save the Google OAuth client (Desktop app) as
-`~/.buddy/credentials.json`, then `buddy google login`. The Google refresh token is stored
+Setup: put your LeetCode username under `[leetcode]` in `~/.akshaya/config.toml`; add a
+GitHub token with `akshaya keys add github`; save the Google OAuth client (Desktop app) as
+`~/.akshaya/credentials.json`, then `akshaya google login`. The Google refresh token is stored
 in Windows Credential Manager. While the OAuth app is in Testing, Google expires the
-sign-in after 7 days; Buddy tells you to run `buddy google login` again.
+sign-in after 7 days; Akshaya tells you to run `akshaya google login` again.
 
 Chat pulls in only the connector a question is about ("any important emails?", "is my CI
 green?", "what's on my calendar tomorrow?"). Mail stays on the local model. Results are
@@ -172,11 +172,11 @@ Tasks exists in code but runs only after you approve a card (Phase 5).
 ## Hackathon scout and the Yes/No inbox
 
 ```powershell
-buddy scout --dry-run      # search Gmail + web, rank, show picks, make no cards
-buddy scout                # same, and turn the best into cards
-buddy inbox                # go through cards: y / n / s(kip) / d(ry run) / q
-buddy inbox yes 3          # or answer one directly; --dry-run shows what Yes would do
-buddy inbox --all          # history
+akshaya scout --dry-run      # search Gmail + web, rank, show picks, make no cards
+akshaya scout                # same, and turn the best into cards
+akshaya inbox                # go through cards: y / n / s(kip) / d(ry run) / q
+akshaya inbox yes 3          # or answer one directly; --dry-run shows what Yes would do
+akshaya inbox --all          # history
 ```
 
 How it works: Gmail (`hackathon newer_than:14d`, local model only) and Tavily/Brave web
@@ -184,7 +184,7 @@ searches find candidates; a model extracts name, deadline, theme and link; plain
 expired, duplicate and already-seen ones; a cheap model scores fit 0-10 against your
 memory, project stacks and past Yes/No. Cards at or above `[scout] min_score` land in the
 inbox. **Yes** creates a Google Task, an all-day Calendar event with reminders a week and a
-day before, and a note with the link and a starter idea in `~/.buddy/notes/hackathons/`.
+day before, and a note with the link and a starter idea in `~/.akshaya/notes/hackathons/`.
 **No** is remembered so it never comes back. Each step is logged; if Google is not
 connected the note is still written and the card ends as `partial`.
 
@@ -201,13 +201,13 @@ random nonce matches.
 
 ```powershell
 pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic + hotkeys
-buddy robot                        # Buddy appears bottom right (starts the daemon if needed)
-buddy autostart on                 # daemon + robot start when you sign in
-buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keeps notifications
-buddy voice test                   # 5 s mic check: shows what Whisper heard
+akshaya robot                        # Akshaya appears bottom right (starts the daemon if needed)
+akshaya autostart on                 # daemon + robot start when you sign in
+akshaya timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keeps notifications
+akshaya voice test                   # 5 s mic check: shows what Whisper heard
 ```
 
-The robot is called **Akshaya** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command and folder are still `buddy`). Akshaya is a storm android: a faceted gunmetal helmet with a crest gem and swept chrome blade fins, a black glass visor with slanted light-slit eyes, an armoured chest with a glowing core, hover jets and a turning halo of light. Every edge light takes the mood colour. A rune-marked war hammer floats beside it (inspired by Thor of Norse myth; an original drawing, not any film's character or hammer). When it starts, lightning lands on the hammer. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Akshaya, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
+The robot is called **Akshaya** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command and folder are still `akshaya`). Akshaya is a storm android: a faceted gunmetal helmet with a crest gem and swept chrome blade fins, a black glass visor with slanted light-slit eyes, an armoured chest with a glowing core, hover jets and a turning halo of light. Every edge light takes the mood colour. A rune-marked war hammer floats beside it (inspired by Thor of Norse myth; an original drawing, not any film's character or hammer). When it starts, lightning lands on the hammer. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Akshaya, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
 nothing.
 
 **While he works you can see it.** Thinking charges him up (energy streaks pull in, arcs
@@ -218,30 +218,30 @@ hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades o
 work ends, he lifts the hammer and a lightning bolt strikes it, arcing into his helmet (and
 down the screen, briefly; turn that off with `[robot] lightning = false`). Click the chip to see every step.
 
-**The Buddy window** is a black HUD that replaces reading output in a terminal (`buddy
+**The Akshaya window** is a black HUD that replaces reading output in a terminal (`akshaya
 robot`, then any menu item). It opens with a short title sequence (thunder, a bolt, the
-hammer lands with a shockwave and sparks, runes draw in, BUDDY forges in; click or any key
+hammer lands with a shockwave and sparks, runes draw in, AKSHAYA forges in; click or any key
 skips it). Tabs sit in a dock along the bottom:
 
 | Tab | What it shows |
 |---|---|
-| Core | Buddy's reactor: a sphere of sparks that turns slowly on standby, pulls in with lightning arcs while thinking, spins with an electric belt while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
-| Activity | Every step Buddy takes, live, grouped by request; "Problems" shows only failures |
+| Core | Akshaya's reactor: a sphere of sparks that turns slowly on standby, pulls in with lightning arcs while thinking, spins with an electric belt while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
+| Activity | Every step Akshaya takes, live, grouped by request; "Problems" shows only failures |
 | Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
 | Forecast | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
 | Profile | Your tech stack (found automatically in your git repos, plus anything you add), skills with levels, certificates, education, experience, links, repo projects and your resume. Certificates, marksheets and the resume link to files in your Vault |
-| Vault | Your personal files: marksheets, certificates, resume, ID scans, anything. Add with the Windows file picker, sort into folders, star, tag, search, open with one click. Stored only in `.buddy\vault` on this laptop |
-| Access | What Buddy can reach: AI models and key labels, Google permissions in plain words (with Disconnect), GitHub, LeetCode, web search, phone, which folders he may read |
+| Vault | Your personal files: marksheets, certificates, resume, ID scans, anything. Add with the Windows file picker, sort into folders, star, tag, search, open with one click. Stored only in `.akshaya\vault` on this laptop |
+| Access | What Akshaya can reach: AI models and key labels, Google permissions in plain words (with Disconnect), GitHub, LeetCode, web search, phone, which folders he may read |
 
 The page only talks to the daemon through a fixed list of read and decide methods; links
 open in your normal browser, and nothing from the web is loaded into the window.
 
-**Profile and Vault stay on this laptop.** `profile.json` and `vault\` live in your `.buddy`
-folder. Buddy never reads vault files and no AI model can reach them (the file indexer skips
-`.buddy`). Files are only added through the Windows file picker; Remove moves a file to
+**Profile and Vault stay on this laptop.** `profile.json` and `vault\` live in your `.akshaya`
+folder. Akshaya never reads vault files and no AI model can reach them (the file indexer skips
+`.akshaya`). Files are only added through the Windows file picker; Remove moves a file to
 `vault\.trash`, so you can get it back from Explorer. Programs and scripts in the vault are
-shown in Explorer instead of being run. `.buddy` is not backed up for you: copy `vault\`
+shown in Explorer instead of being run. `.akshaya` is not backed up for you: copy `vault\`
 to OneDrive or a USB drive now and then.
 
 His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
@@ -257,7 +257,7 @@ to 6-12 fps at rest.
 **Local only** (menu or window switch) keeps everything on this laptop: chat uses the local
 model, and the hackathon scout skips Tavily/Brave web search. The Access tab shows which.
 
-Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Buddy answers in a
+Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Akshaya answers in a
 speech bubble. Hold **Ctrl+Alt+D** to dictate: the cleaned text is typed into whatever app
 has focus. faster-whisper runs on this laptop (`base.en`, ~150 MB, downloaded once); audio
 stays in memory and is never saved or uploaded. Filler words ("um", "uh", repeats) are
@@ -266,18 +266,18 @@ removed.
 Quick capture: one line from the robot menu. `task: …` makes a task card, anything else
 becomes a memory note.
 
-Focus mode mutes Buddy's own phone pushes (logged as muted) and puts the robot to sleep.
-While plugged in, Buddy keeps the laptop from sleeping so schedules run (the screen can
+Focus mode mutes Akshaya's own phone pushes (logged as muted) and puts the robot to sleep.
+While plugged in, Akshaya keeps the laptop from sleeping so schedules run (the screen can
 still turn off); on battery normal sleep returns. `[schedule] keep_awake_plugged = false`
 turns this off.
 
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
-2. Tap **+** and subscribe to a long random topic, e.g. `buddy-7f3k9q2xw8`.
+2. Tap **+** and subscribe to a long random topic, e.g. `akshaya-7f3k9q2xw8`.
    Anyone who knows the name can read it, so make it unguessable.
-3. Put the same name in `~/.buddy/config.toml` under `[notify]` → `ntfy_topic`.
-4. `buddy daemon restart`, then `buddy notify test`.
+3. Put the same name in `~/.akshaya/config.toml` under `[notify]` → `ntfy_topic`.
+4. `akshaya daemon restart`, then `akshaya notify test`.
 
 ## Cloud watcher (GitHub Actions)
 
@@ -288,34 +288,34 @@ been silent for 12 h. It works while the laptop sleeps.
 1. Keep this repo **private** (deadlines.json holds your schedule).
 2. Repo → Settings → Secrets and variables → Actions → **New repository secret**:
    `NTFY_TOPIC` = your topic.
-3. Actions → *Buddy cloud watcher* → **Run workflow** → tick *Send a test push*.
+3. Actions → *Akshaya cloud watcher* → **Run workflow** → tick *Send a test push*.
 
 GitHub cron runs in UTC and can start a few minutes late. A run every 30 minutes uses
 roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
 
 ## Safety
 
-- Keys never go in files or chat. Phase 2 adds `buddy keys add`, which stores them in
+- Keys never go in files or chat. Phase 2 adds `akshaya keys add`, which stores them in
   Windows Credential Manager.
 - A redaction pass strips API keys, tokens and passwords before any event is written.
 - The daemon listens on 127.0.0.1 only and rejects requests without its per-start token.
 - Text from files, mail and web pages is treated as data, never as instructions.
 - Logs stay local and are pruned after `retention_days` (default 90).
-- Sends, calendar/task writes and file writes outside `~/.buddy` happen only after your Yes on
-  a card. Gmail is drafts only: Buddy never sends mail.
+- Sends, calendar/task writes and file writes outside `~/.akshaya` happen only after your Yes on
+  a card. Gmail is drafts only: Akshaya never sends mail.
 - There is no shell tool: the model cannot run commands on your laptop.
 - CI runs `pip-audit` (known-vulnerable dependencies) and gitleaks (secrets anywhere in the git
   history) on every push.
 
 ## Roadmap
 
-1. ✅ Foundation: daemon, event logger, `buddy watch`, `buddy chat` with a local model
+1. ✅ Foundation: daemon, event logger, `akshaya watch`, `akshaya chat` with a local model
 2. ✅ Router and keys: Groq, Gemini, key pool, usage budgets
 3. ✅ Memory and files: profile, repo scanner, file search
 4. ✅ Connectors: GitHub and LeetCode, then Gmail and Calendar
 5. ✅ Scout and approvals: hackathon flow and the Inbox
 6. ✅ Robot and voice: floating animated robot, push-to-talk with faster-whisper
-7. ✅ Polish: `install.ps1`, `buddy doctor`, architecture diagram, code review fixes
+7. ✅ Polish: `install.ps1`, `akshaya doctor`, architecture diagram, code review fixes
 
 ## Tests
 

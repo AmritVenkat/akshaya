@@ -1,0 +1,159 @@
+"""Connector hub: one place the daemon and the agent use to read GitHub, LeetCode and Google.
+
+  * results are cached (default 10 minutes) to save API calls
+  * every fetch is logged as tool_call / tool_result events
+  * a broken connector never breaks the others: its section carries an error instead
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Awaitable, Callable
+
+from akshaya import config
+from akshaya.connectors import github as gh
+from akshaya.connectors import google as gg
+from akshaya.connectors import leetcode as lc
+from akshaya.events import EventLog
+from akshaya.keys import KeyStore
+
+Emit = Callable[..., Awaitable[None]]
+
+
+class ConnectorError(RuntimeError):
+    pass
+
+
+class Hub:
+    def __init__(self, cfg: config.Config, keys: KeyStore, log: EventLog):
+        self.cfg = cfg
+        self.keys = keys
+        self.log = log
+        self._cache: dict[str, tuple[float, object]] = {}
+        self.ttl = cfg.cache_minutes * 60
+
+    async def _run(self, key: str, label: str, fn, *args, emit: Emit | None = None,
+                   force: bool = False):
+        hit = self._cache.get(key)
+        if hit and not force and time.time() - hit[0] < self.ttl:
+            return hit[1]
+        emit = emit or self._log_emit
+        await emit("tool_call", label, tool=label.split()[0])
+        started = time.perf_counter()
+        try:
+            res = await asyncio.to_thread(fn, *args)
+        except Exception as e:
+            msg = _friendly(e)
+            await emit("tool_result", f"{label.split()[0]} failed: {msg}", ok=False,
+                       tool=label.split()[0])
+            raise ConnectorError(msg) from e
+        await emit("tool_result", f"{label.split()[0]} ok ({time.perf_counter() - started:.1f}s)",
+                   tool=label.split()[0])
+        self._cache[key] = (time.time(), res)
+        return res
+
+    async def _log_emit(self, type: str, summary: str, **kw) -> None:
+        self.log.emit(type, summary, trigger="system", **kw)
+
+    # ---- connectors ----------------------------------------------------
+
+    def _github_token(self) -> str:
+        for k in self.keys.list("github"):
+            if k.available:
+                s = self.keys.secret("github", k.label)
+                if s:
+                    return s
+        raise ConnectorError("No GitHub token. Add one: akshaya keys add github")
+
+    async def github(self, emit: Emit | None = None, force: bool = False) -> dict:
+        def fetch():
+            client = gh.GitHub(self._github_token())
+            try:
+                return client.summary()
+            finally:
+                client.close()
+
+        return await self._run("github", "github.summary", fetch, emit=emit, force=force)
+
+    async def leetcode(self, emit: Emit | None = None, force: bool = False) -> tuple[dict, dict | None]:
+        user = self.cfg.leetcode_username
+
+        def fetch():
+            p = lc.profile(user)
+            try:
+                pick = lc.suggest(p)
+            except lc.LeetCodeError:
+                pick = None
+            return p, pick
+
+        return await self._run("leetcode", f"leetcode.profile {user}", fetch, emit=emit,
+                               force=force)
+
+    async def mail(self, query: str | None = None, n: int = 10, emit: Emit | None = None,
+                   force: bool = False) -> list[dict]:
+        q = query or self.cfg.mail_query
+        return await self._run(f"mail:{q}:{n}", f'gmail.search "{q}"', gg.gmail_search, q, n,
+                               emit=emit, force=force)
+
+    async def calendar(self, days: int = 7, emit: Emit | None = None,
+                       force: bool = False) -> list[dict]:
+        return await self._run(f"cal:{days}", f"calendar.upcoming {days}d",
+                               gg.calendar_upcoming, days, emit=emit, force=force)
+
+    async def tasks(self, emit: Emit | None = None, force: bool = False) -> list[dict]:
+        return await self._run("tasks", "tasks.list", gg.tasks_list, emit=emit, force=force)
+
+    async def brief(self, emit: Emit | None = None, force: bool = False) -> dict:
+        """Today's tasks, events, streak, important mail and repo health, fetched together."""
+        async def safe(coro):
+            try:
+                return {"ok": True, "data": await coro}
+            except ConnectorError as e:
+                return {"ok": False, "error": str(e)}
+
+        cal, tasks, mail, leet, git = await asyncio.gather(
+            safe(self.calendar(1, emit, force)),
+            safe(self.tasks(emit, force)),
+            safe(self.mail(self.cfg.mail_query, 8, emit, force)),
+            safe(self.leetcode(emit, force)),
+            safe(self.github(emit, force)),
+        )
+        return {"calendar": cal, "tasks": tasks, "mail": mail, "leetcode": leet, "github": git}
+
+    def invalidate(self, prefix: str = "") -> None:
+        for k in list(self._cache):
+            if k.startswith(prefix):
+                del self._cache[k]
+
+
+def _friendly(e: Exception) -> str:
+    if isinstance(e, (gg.NeedsLogin, gh.GitHubError, lc.LeetCodeError, ConnectorError)):
+        return str(e)
+    name = type(e).__name__
+    if name == "HttpError":
+        status = getattr(getattr(e, "resp", None), "status", "?")
+        if status == 403:
+            return ("Google API refused (403). Enable Gmail, Calendar and Tasks APIs in your "
+                    "Google Cloud project.")
+        return f"Google API error {status}"
+    return f"{name}: {str(e)[:160]}"
+
+
+def brief_text(b: dict) -> str:
+    """Plain text version used in prompts."""
+    out = []
+    if b["calendar"]["ok"]:
+        out.append("Today's calendar:\n" + gg.calendar_text(b["calendar"]["data"]))
+    if b["tasks"]["ok"]:
+        out.append("Open tasks:\n" + gg.tasks_text(b["tasks"]["data"]))
+    if b["mail"]["ok"]:
+        out.append("Recent important unread mail:\n" + gg.mail_text(b["mail"]["data"]))
+    if b["leetcode"]["ok"]:
+        out.append(lc.summary_text(*b["leetcode"]["data"]))
+    if b["github"]["ok"]:
+        out.append(gh.summary_text(b["github"]["data"]))
+    missing = [k for k, v in b.items() if not v["ok"]]
+    if missing:
+        out.append("Unavailable: " + "; ".join(f"{k} ({b[k]['error']})" for k in missing))
+    return "\n\n".join(out)

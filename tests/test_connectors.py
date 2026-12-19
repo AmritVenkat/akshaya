@@ -5,15 +5,15 @@ import time
 import httpx
 import pytest
 
-from buddy import config
-from buddy.agent import Agent
-from buddy.connectors import github as gh
-from buddy.connectors import google as gg
-from buddy.connectors import leetcode as lc
-from buddy.events import EventLog
-from buddy.hub import ConnectorError, Hub, brief_text
-from buddy.keys import KeyStore
-from buddy.router import Router
+from akshaya import config
+from akshaya.agent import Agent
+from akshaya.connectors import github as gh
+from akshaya.connectors import google as gg
+from akshaya.connectors import leetcode as lc
+from akshaya.events import EventLog
+from akshaya.hub import ConnectorError, Hub, brief_text
+from akshaya.keys import KeyStore
+from akshaya.router import Router
 from tests.fakes import DictBackend, FakeLocal, ScriptedCloud
 
 DAY = 86400

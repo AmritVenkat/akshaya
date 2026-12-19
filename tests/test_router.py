@@ -2,11 +2,11 @@ import asyncio
 
 import pytest
 
-from buddy import config
-from buddy.events import EventLog
-from buddy.keys import KeyStore
-from buddy.llm import ModelError
-from buddy.router import Router
+from akshaya import config
+from akshaya.events import EventLog
+from akshaya.keys import KeyStore
+from akshaya.llm import ModelError
+from akshaya.router import Router
 from tests.fakes import DictBackend, FakeLocal, ScriptedCloud
 
 MSGS = [{"role": "user", "content": "hi"}]

@@ -32,7 +32,10 @@
       "Bash(rm -rf:*)",
       "PowerShell(git push --force:*)",
       "PowerShell(git reset --hard:*)",
-      "PowerShell(Remove-Item -Recurse:*)"
+      "PowerShell(Remove-Item -Recurse:*)",
+      "Read(~/.akshaya/keys-import.toml)",
+      "Read(~/.akshaya/credentials.json)",
+      "Read(~/.akshaya/token.json)"
     ],
     "ask": [
       "Bash(git push:*)",
@@ -43,17 +46,35 @@
     "PreToolUse": [
       {
         "matcher": "Bash|Grep",
-        "hooks": [{ "type": "command", "command": "graphify hook-guard search", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard search",
+            "timeout": 10
+          }
+        ]
       },
       {
         "matcher": "Read|Glob",
-        "hooks": [{ "type": "command", "command": "graphify hook-guard read", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard read",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [
       {
         "matcher": "compact",
-        "hooks": [{ "type": "command", "command": "graphify hook-guard compact", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard compact",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

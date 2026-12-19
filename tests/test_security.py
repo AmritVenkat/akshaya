@@ -1,9 +1,9 @@
 import subprocess
 import sys
 
-from buddy.agent import _esc, _project_block
-from buddy.projects import repo_config_is_safe, scan_repo
-from buddy.redact import add_secret, redact
+from akshaya.agent import _esc, _project_block
+from akshaya.projects import repo_config_is_safe, scan_repo
+from akshaya.redact import add_secret, redact
 
 
 def _repo(path):
@@ -58,5 +58,5 @@ def test_more_key_formats_and_runtime_secrets():
     for s in ["sk_live_" + "a" * 24, "AKIA" + "B" * 16, "xoxb-1234567890-abc",
               "hf_" + "c" * 34, "eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.sflKxwRJSMeKKF2QT4f"]:
         assert s not in redact(f"x {s} y"), s
-    add_secret("buddy-topic-7f3k9q")
-    assert "buddy-topic-7f3k9q" not in redact("https://ntfy.sh/buddy-topic-7f3k9q failed")
+    add_secret("akshaya-topic-7f3k9q")
+    assert "akshaya-topic-7f3k9q" not in redact("https://ntfy.sh/akshaya-topic-7f3k9q failed")

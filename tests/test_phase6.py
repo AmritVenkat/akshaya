@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from buddy import config
-from buddy.keys import KeyStore
-from buddy.voice import cleanup
+from akshaya import config
+from akshaya.keys import KeyStore
+from akshaya.voice import cleanup
 from tests.fakes import DictBackend, FakeLocal
 
 
@@ -18,7 +18,7 @@ def test_cleanup_removes_fillers_and_repeats():
 
 
 def _daemon():
-    from buddy.daemon import Daemon
+    from akshaya.daemon import Daemon
 
     config.ensure_home()
     return Daemon(config.load(), clients={"ollama": FakeLocal()},
@@ -67,7 +67,7 @@ def test_robot_moods_render_offscreen():
     pytest.importorskip("PySide6")
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
 
-    from buddy.robot.face import MOODS, FaceState
+    from akshaya.robot.face import MOODS, FaceState
 
     app = QGuiApplication.instance() or QGuiApplication([])
     for mood in MOODS:
@@ -88,17 +88,17 @@ def test_robot_moods_render_offscreen():
 
 
 def test_doctor_never_raises_and_reports_daemon_down():
-    from buddy import doctor
+    from akshaya import doctor
 
     config.ensure_home()
     rows = doctor.checks()
     areas = {r[1]: r for r in rows}
-    assert areas["daemon"][0] == doctor.BAD and "buddy daemon start" in areas["daemon"][3]
+    assert areas["daemon"][0] == doctor.BAD and "akshaya daemon start" in areas["daemon"][3]
     assert "config" in areas and "storage" in areas
 
 
 def test_access_lists_labels_never_secrets(monkeypatch):
-    from buddy.connectors import google as gg
+    from akshaya.connectors import google as gg
 
     monkeypatch.setattr(gg, "is_connected", lambda: False)   # no real keyring in tests
     d = _daemon()

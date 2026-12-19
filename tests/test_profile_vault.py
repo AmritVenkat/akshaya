@@ -2,8 +2,9 @@ import asyncio
 
 import pytest
 
-from buddy import profile as prof
-from buddy.vault import Vault, VaultError, runnable
+from akshaya import config
+from akshaya import profile as prof
+from akshaya.vault import Vault, VaultError, runnable
 
 
 def test_profile_clean_keeps_known_fields_and_safe_links():
@@ -79,3 +80,39 @@ def test_daemon_vault_methods(tmp_path):
     assert out[-1]["items"][0]["name"] == "resume.pdf"
     asyncio.run(d._m_vault_path({"id": "nope"}, send, None))
     assert out[-1]["type"] == "error"
+
+
+def test_rename_migrates_keys_and_google_from_old_names(monkeypatch, tmp_path):
+    from akshaya import keys
+    from akshaya.connectors import google as gg
+    from tests.fakes import DictBackend as FakeKeyring
+
+    kr = FakeKeyring()
+    kr.set_password(keys.LEGACY_SERVICE, "groq:main", "secret-1")
+    ks = keys.KeyStore(tmp_path / "k.db", backend=kr)
+    assert ks.secret("groq", "main") == "secret-1"
+    assert kr.get_password(keys.SERVICE, "groq:main") == "secret-1"   # copied across
+    ks.remove("groq", "main")
+    assert kr.get_password(keys.LEGACY_SERVICE, "groq:main") is None
+
+    kr.set_password(gg.LEGACY_SERVICE, gg.KEYRING_USER, "{}")
+    monkeypatch.setattr(gg, "_keyring", lambda: kr)
+    assert gg.is_connected() and kr.get_password(gg.SERVICE, gg.KEYRING_USER) == "{}"
+
+
+def test_home_moves_old_data_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("AKSHAYA_HOME", raising=False)
+    monkeypatch.delenv("BUDDY_HOME", raising=False)
+    monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
+    (tmp_path / ".buddy").mkdir()
+    (tmp_path / ".buddy" / "config.toml").write_text("x")
+    assert config.home() == tmp_path / ".akshaya"
+    assert (tmp_path / ".akshaya" / "config.toml").exists() and not (tmp_path / ".buddy").exists()
+
+
+def test_db_path_adopts_old_database():
+    old = config.home() / "buddy.sqlite3"
+    config.home().mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"x")
+    assert config.db_path().name == "akshaya.sqlite3" and config.db_path().exists()
+    assert not old.exists()

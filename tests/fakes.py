@@ -1,7 +1,7 @@
 """Test doubles: an in-memory keyring and scriptable cloud models."""
 
-from buddy.llm import CallStats
-from buddy.providers import AuthFailed, ProviderError, RateLimited
+from akshaya.llm import CallStats
+from akshaya.providers import AuthFailed, ProviderError, RateLimited
 
 
 class DictBackend:

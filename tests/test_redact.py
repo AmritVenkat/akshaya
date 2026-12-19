@@ -1,4 +1,4 @@
-from buddy.redact import redact, redact_obj
+from akshaya.redact import redact, redact_obj
 
 
 def test_known_key_formats_are_removed():

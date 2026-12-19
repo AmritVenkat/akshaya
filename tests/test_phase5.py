@@ -4,18 +4,18 @@ from datetime import date, timedelta
 
 import pytest
 
-from buddy import actions, config, phone
-from buddy.approvals import Approvals, dedupe_key
-from buddy.agent import Agent
-from buddy.connectors import google as gg
-from buddy.events import EventLog
-from buddy.hub import Hub
-from buddy.keys import KeyStore
-from buddy.llm import CallStats
-from buddy.memory import Memory
-from buddy.router import Router
-from buddy.scout import Scout, clean_candidates, parse_json_list
-import buddy.scout as scout_mod
+from akshaya import actions, config, phone
+from akshaya.approvals import Approvals, dedupe_key
+from akshaya.agent import Agent
+from akshaya.connectors import google as gg
+from akshaya.events import EventLog
+from akshaya.hub import Hub
+from akshaya.keys import KeyStore
+from akshaya.llm import CallStats
+from akshaya.memory import Memory
+from akshaya.router import Router
+from akshaya.scout import Scout, clean_candidates, parse_json_list
+import akshaya.scout as scout_mod
 from tests.fakes import DictBackend, FakeLocal
 
 SOON = (date.today() + timedelta(days=20)).isoformat()
@@ -109,7 +109,7 @@ def test_scout_run_makes_ranked_cards(monkeypatch):
                         lambda keys, q, n: [{"title": "t", "url": f"https://x/{q}", "snippet": "s"}])
 
     async def no_mail(*a, **k):
-        from buddy.hub import ConnectorError
+        from akshaya.hub import ConnectorError
         raise ConnectorError("Google isn't connected")
 
     monkeypatch.setattr(hub, "mail", no_mail)
@@ -140,7 +140,7 @@ def test_dry_run_makes_no_cards(monkeypatch):
 
 # ---- executing an approved card --------------------------------------------------
 
-def test_hackathon_yes_writes_task_event_note(monkeypatch, buddy_home):
+def test_hackathon_yes_writes_task_event_note(monkeypatch, akshaya_home):
     made = {}
     monkeypatch.setattr(gg, "create_task", lambda t, n, d: made.setdefault("task", (t, d)))
 
@@ -156,13 +156,13 @@ def test_hackathon_yes_writes_task_event_note(monkeypatch, buddy_home):
         events.append((type, summary))
 
     async def idea(c):
-        return "Build a study buddy"
+        return "Build a study akshaya"
 
     status, result = asyncio.run(actions.execute(card, config.home(), emit, idea))
     assert status == "partial"
     assert made["task"] == ("Submit AI Hack", SOON)
     note = config.home() / "notes" / "hackathons" / "ai-hack.md"
-    assert "Build a study buddy" in note.read_text(encoding="utf-8")
+    assert "Build a study akshaya" in note.read_text(encoding="utf-8")
     assert "FAILED calendar.create" in result
     assert actions.plan(card)[1].startswith("Calendar all-day event")
 
@@ -187,7 +187,7 @@ def test_phone_reply_parsing(monkeypatch):
 
 
 def test_daemon_decide_requires_pending_and_nonce(monkeypatch):
-    from buddy.daemon import Daemon
+    from akshaya.daemon import Daemon
 
     config.ensure_home()
     d = Daemon(config.load(), clients={"ollama": FakeLocal()},

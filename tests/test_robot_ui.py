@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from buddy.robot.chip import humanize  # noqa: E402
+from akshaya.robot.chip import humanize  # noqa: E402
 
 
 def test_humanize_reads_like_plain_english():
@@ -27,7 +27,7 @@ def test_humanize_reads_like_plain_english():
 
 def test_link_keeps_pending_tasks_alive():
     """Tasks hold only weak refs in asyncio; a GC mid-read used to drop a daemon reply."""
-    from buddy.robot.app import DaemonLink
+    from akshaya.robot.app import DaemonLink
 
     link = DaemonLink()
     link.loop = asyncio.new_event_loop()
@@ -53,7 +53,7 @@ def test_link_keeps_pending_tasks_alive():
 
 def test_humanize_failed_step_says_what_broke():
     ev = {"type": "tool_result", "ok": False,
-          "summary": "calendar.upcoming failed: Google isn't connected. Run: buddy google login"}
+          "summary": "calendar.upcoming failed: Google isn't connected. Run: akshaya google login"}
     assert humanize(ev) == "Reading your calendar didn't work: Google isn't connected"
 
 
@@ -62,7 +62,7 @@ def test_strike_and_shield_animate_then_settle():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
 
-    from buddy.robot.face import FaceState
+    from akshaya.robot.face import FaceState
 
     QGuiApplication.instance() or QGuiApplication([])
     f = FaceState()

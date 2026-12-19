@@ -1,4 +1,4 @@
-# Buddy architecture
+# Akshaya architecture
 
 One background **daemon** owns all state. Everything you touch (CLI, robot, voice, phone)
 is a thin client that talks to it over `127.0.0.1` with a per-start token.
@@ -6,7 +6,7 @@ is a thin client that talks to it over `127.0.0.1` with a per-start token.
 ```mermaid
 flowchart LR
     subgraph Clients
-        CLI["buddy CLI<br/>cli.py · cli_connectors.py · cli_robot.py"]
+        CLI["akshaya CLI<br/>cli.py · cli_connectors.py · cli_robot.py"]
         Robot["Floating robot<br/>robot/app.py · robot/face.py"]
         Voice["Push-to-talk<br/>voice.py (faster-whisper, local)"]
         Phone["Phone<br/>ntfy push + Yes/No buttons"]
@@ -27,7 +27,7 @@ flowchart LR
         Local["llm.py<br/>Ollama (private route)"]
     end
 
-    subgraph Data["~/.buddy"]
+    subgraph Data["~/.akshaya"]
         Events["events.py<br/>SQLite + daily JSONL"]
         Memory["memory.py · projects.py · files.py"]
         Keys["keys.py<br/>OS keyring"]
@@ -68,7 +68,7 @@ flowchart LR
 | Secrets never touch disk, logs or prompts | `keys.py` (keyring), `redact.py` before every log/store |
 | Untrusted text (mail, files, web, repos) is data, not instructions | wrapped in escaped `<data>` blocks in `agent.py` / `scout.py` |
 | File and mail content stays local | `private` route (Ollama) unless `[files] allow_cloud_snippets` |
-| Every step is visible | `events.py` → `buddy watch`, `buddy log`, robot moods |
+| Every step is visible | `events.py` → `akshaya watch`, `akshaya log`, robot moods |
 
 ## Code map (from graphify)
 
@@ -79,5 +79,5 @@ Clusters: Daemon Core · Agent Chat Loop · Model Providers · Event Log · Stor
 Redaction · Config and Hub · Approval Queue · Approved Actions · Hackathon Scout · Google /
 GitHub connectors · Robot Window · Robot Face Drawing · Voice · CLIs · Doctor and Safety.
 
-Rebuild the interactive graph locally with `/graphify buddy` in Claude Code
+Rebuild the interactive graph locally with `/graphify akshaya` in Claude Code
 (`graphify-out/graph.html`, not committed).

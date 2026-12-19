@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "buddy-agent"
+name = "akshaya-agent"
 version = "1.0.0"
-description = "Buddy: a personal AI agent that runs on your laptop as a background service."
+description = "Akshaya: a personal AI agent that runs on your laptop as a background service."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -24,13 +24,13 @@ robot = ["PySide6>=6.7"]
 voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "keyboard>=0.13"]
 
 [project.scripts]
-buddy = "buddy.cli:main"
+akshaya = "akshaya.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["buddy*"]
+include = ["akshaya*"]
 
 [tool.setuptools.package-data]
-buddy = ["robot/ui/*"]
+akshaya = ["robot/ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

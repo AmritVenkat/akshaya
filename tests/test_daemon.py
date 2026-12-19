@@ -2,11 +2,11 @@
 
 import asyncio
 
-from buddy import client, config
-from buddy.daemon import Daemon
-from buddy.keys import KeyStore
+from akshaya import client, config
+from akshaya.daemon import Daemon
+from akshaya.keys import KeyStore
 from tests.fakes import DictBackend
-from buddy.llm import CallStats, ModelError
+from akshaya.llm import CallStats, ModelError
 
 
 class FakeModel:
