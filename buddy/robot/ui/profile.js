@@ -92,7 +92,7 @@ function renderProfile() {
   const grid = el("div", { class: "prof-grid" });
 
   // tech stack: detected + yours
-  const st = el("div", { class: "hud wide" }, el("h4", { text: "Tech stack" }));
+  const st = el("div", { class: "hud wide" }, el("h2", { text: "Tech stack" }));
   const chips = el("div", { class: "stack" });
   for (const s of profAuto.stack) chips.append(el("span", { class: "tech", title: `used in ${s.repos} repo${s.repos === 1 ? "" : "s"}` }, s.name, el("small", { text: `×${s.repos}` })));
   p.stack.forEach((s, i) => chips.append(el("span", { class: "tech mine" }, s.name,
@@ -111,7 +111,7 @@ function renderProfile() {
   grid.append(st);
 
   // skills
-  const sk = el("div", { class: "hud" }, el("h4", { text: "Skills" }));
+  const sk = el("div", { class: "hud" }, el("h2", { text: "Skills" }));
   if (!p.skills.length && !profEdit) sk.append(el("p", { class: "note", text: "Add skills like DSA, Machine learning or Public speaking, with a level." }));
   p.skills.forEach((s, i) => sk.append(el("div", { class: "skill" },
     profEdit ? (() => { const n = el("input", { class: "inl", oninput: (e) => { s.name = e.target.value; } }); n.value = s.name; return n; })() : el("span", { text: s.name }),
@@ -121,7 +121,7 @@ function renderProfile() {
   grid.append(sk);
 
   // about
-  const ab = el("div", { class: "hud" }, el("h4", { text: "About" }));
+  const ab = el("div", { class: "hud" }, el("h2", { text: "About" }));
   if (profEdit) ab.append(input(p, "about", "", { area: true, ph: "A few lines about you" }), vaultSelect(p.resume_vault_id, "Resume", (v) => { p.resume_vault_id = v; }, "Resume (from your vault)"));
   else ab.append(el("p", { class: "note", style: "white-space:pre-wrap;color:var(--text)", text: p.about || "Nothing yet." }));
   grid.append(ab);
@@ -129,7 +129,7 @@ function renderProfile() {
   // list sections
   for (const [key, cfg] of Object.entries(SECTIONS)) {
     if (key === "links" && !profEdit) continue;
-    const sec = el("div", { class: "hud" + (key === "experience" ? " wide" : "") }, el("h4", { text: cfg.title }));
+    const sec = el("div", { class: "hud" + (key === "experience" ? " wide" : "") }, el("h2", { text: cfg.title }));
     const rows = p[key];
     if (!rows.length && !profEdit) sec.append(el("p", { class: "note", text: `No ${cfg.title.toLowerCase()} yet.` }));
     rows.forEach((row, i) => {
@@ -156,7 +156,7 @@ function renderProfile() {
   }
 
   // projects from your repos
-  const pr = el("div", { class: "hud wide" }, el("h4", { text: "Projects (from your repos)" }));
+  const pr = el("div", { class: "hud wide" }, el("h2", { text: "Projects (from your repos)" }));
   if (!profAuto.projects.length) pr.append(el("p", { class: "note", text: "No repos scanned yet." }));
   for (const r of profAuto.projects) {
     pr.append(el("div", { class: "entry" }, el("b", { text: r.name }),

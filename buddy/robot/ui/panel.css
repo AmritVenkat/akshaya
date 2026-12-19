@@ -179,11 +179,11 @@ main { position: relative; min-width: 0; min-height: 0; }
 }
 .hud::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
 .hud::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
-.hud h4 {
+.hud h2, .hud h4 {
   margin: 0 0 12px; font: 600 11px/1 var(--hud); letter-spacing: .22em; text-transform: uppercase; color: var(--mint);
   display: flex; align-items: center; gap: 8px;
 }
-.hud h4::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--edge), transparent); }
+.hud h2::after, .hud h4::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--edge), transparent); }
 
 /* live "working on it" strip: the aurora line is the one loud thing */
 .live { padding: 12px 36px 0; }
