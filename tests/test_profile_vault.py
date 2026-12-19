@@ -4,7 +4,7 @@ import pytest
 
 from akshaya import config
 from akshaya import profile as prof
-from akshaya.vault import Vault, VaultError, runnable
+from akshaya.vault import Locked, Vault, VaultError, runnable
 
 
 def test_profile_clean_keeps_known_fields_and_safe_links():
@@ -30,33 +30,147 @@ def test_auto_stack_counts_repos():
     assert stack[0] == {"name": "Python", "repos": 2}
 
 
-def test_vault_add_list_update_remove(tmp_path):
+TEST_CODE = "test-only-pass-7"     # a made-up passcode used only by these tests
+
+
+def _vault(tmp_path, **kw):
+    v = Vault(tmp_path / "vault", kdf_n=2 ** 10, **kw)
+    v.setup(TEST_CODE)
+    return v
+
+
+def test_vault_encrypts_files_and_list(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    (src / "12th marksheet.pdf").write_bytes(b"%PDF fake")
-    v = Vault(tmp_path / "vault")
+    secret = b"%PDF marks: 97/100 " * 50
+    (src / "12th marksheet.pdf").write_bytes(secret)
+    v = _vault(tmp_path)
     added = v.add([str(src / "12th marksheet.pdf")], "Marksheets")
-    again = v.add([str(src / "12th marksheet.pdf")], "Marksheets")
-    assert again[0]["name"] == "12th marksheet (1).pdf"          # no overwrite
+    v.add([str(src / "12th marksheet.pdf")], "Marksheets")
     lst = v.list()
     assert len(lst["items"]) == 2 and "Marksheets" in lst["categories"]
+    # nothing readable on disk: not the content, not the file name, not the passcode
+    for f in (tmp_path / "vault").rglob("*"):
+        if f.is_file():
+            raw = f.read_bytes()
+            assert b"marks: 97" not in raw and b"marksheet" not in raw and TEST_CODE.encode() not in raw
+    opened = v.open(added[0]["id"])
+    assert opened.read_bytes() == secret and opened.name == "12th marksheet.pdf"
+    assert opened.is_relative_to((tmp_path / "vault" / ".open").resolve())
     i = v.update(added[0]["id"], {"category": "Certificates", "starred": True, "tags": ["school"]})
-    assert i["category"] == "Certificates" and v.path(i["id"]).parent.name == "Certificates"
-    assert v.list()["items"][0]["id"] == i["id"]                  # starred first
+    assert i["category"] == "Certificates" and v.list()["items"][0]["id"] == i["id"]   # starred first
     v.remove(i["id"])
-    assert (tmp_path / "vault" / ".trash").iterdir()              # recoverable
+    assert any((tmp_path / "vault" / ".trash").iterdir())                            # recoverable
     with pytest.raises(VaultError):
-        v.path(i["id"])
+        v.open(i["id"])
+
+
+def test_vault_lock_unlock_and_wrong_passcode(tmp_path):
+    (tmp_path / "a.txt").write_text("hello")
+    v = _vault(tmp_path)
+    item = v.add([str(tmp_path / "a.txt")], "Other")[0]
+    v.open(item["id"])
+    v.lock()
+    assert not (tmp_path / "vault" / ".open").exists()           # decrypted copies wiped
+    with pytest.raises(Locked):
+        v.list()
+    with pytest.raises(VaultError, match="Wrong passcode"):
+        v.unlock("not-it")
+    # a fresh object (daemon restart) starts locked and opens with the right code
+    v2 = Vault(tmp_path / "vault", kdf_n=2 ** 10)
+    assert v2.status() == {**v2.status(), "set_up": True, "unlocked": False}
+    v2.unlock(TEST_CODE)
+    assert v2.open(item["id"]).read_text() == "hello"
+    # the passcode is not stored anywhere in the vault folder
+    assert TEST_CODE not in (tmp_path / "vault" / "lock.json").read_text()
+
+
+def test_vault_backs_off_after_wrong_tries(tmp_path):
+    v = _vault(tmp_path)
+    v.lock()
+    for _ in range(5):
+        with pytest.raises(VaultError):
+            v.unlock("nope")
+    assert v.status()["wait"] > 0
+    with pytest.raises(VaultError, match="Wait"):
+        v.unlock(TEST_CODE)
+
+
+def test_vault_auto_locks(tmp_path):
+    v = _vault(tmp_path, auto_lock_minutes=0)
+    import time as _t
+    _t.sleep(0.01)
+    v.tick()
+    assert not v.status()["unlocked"]
+
+
+def test_vault_detects_tampering(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"x" * 3000)
+    v = _vault(tmp_path)
+    item = v.add([str(tmp_path / "a.bin")], "Other")[0]
+    blob = tmp_path / "vault" / "data" / f"{item['id']}.bin"
+    raw = bytearray(blob.read_bytes())
+    raw[-5] ^= 1
+    blob.write_bytes(bytes(raw))
+    with pytest.raises(VaultError, match="damaged"):
+        v.open(item["id"])
+    blob.write_bytes(bytes(raw[:-40]))                            # cut short
+    with pytest.raises(VaultError):
+        v.open(item["id"])
+
+
+def test_vault_multi_chunk_roundtrip(tmp_path, monkeypatch):
+    import akshaya.vault as vm
+    monkeypatch.setattr(vm, "CHUNK", 1000)
+    data = bytes(range(256)) * 20                                 # 5120 bytes, 6 chunks
+    (tmp_path / "big.bin").write_bytes(data)
+    v = _vault(tmp_path)
+    item = v.add([str(tmp_path / "big.bin")], "Other")[0]
+    assert v.open(item["id"]).read_bytes() == data
+    (tmp_path / "empty.txt").write_bytes(b"")
+    e = v.add([str(tmp_path / "empty.txt")], "Other")[0]
+    assert v.open(e["id"]).read_bytes() == b""
+
+
+def test_vault_setup_rules_and_change(tmp_path):
+    v = Vault(tmp_path / "vault", kdf_n=2 ** 10)
+    with pytest.raises(VaultError):
+        v.setup("abc")                                            # too short
+    v.setup(TEST_CODE)
+    with pytest.raises(VaultError):
+        v.setup(TEST_CODE)                                        # only once
+    v.change_passcode(TEST_CODE, "another-test-9")
+    v.lock()
+    with pytest.raises(VaultError):
+        v.unlock(TEST_CODE)
+    v.unlock("another-test-9")
+
+
+def test_vault_moves_old_plain_files_in(tmp_path):
+    import json
+    base = tmp_path / "vault"
+    (base / "Resume").mkdir(parents=True)
+    (base / "Resume" / "cv.pdf").write_bytes(b"old plain cv")
+    (base / "index.json").write_text(json.dumps([{"id": "x", "name": "cv.pdf", "file": "Resume/cv.pdf",
+                                                   "category": "Resume", "tags": ["job"], "starred": True}]))
+    v = Vault(base, kdf_n=2 ** 10)
+    assert v.status()["plain_files"]
+    assert v.setup(TEST_CODE)["moved"] == 1
+    assert not (base / "index.json").exists() and not (base / "Resume").exists()
+    item = v.list()["items"][0]
+    assert item["tags"] == ["job"] and v.open(item["id"]).read_bytes() == b"old plain cv"
 
 
 def test_vault_rejects_bad_input(tmp_path):
-    v = Vault(tmp_path / "vault")
+    v = _vault(tmp_path)
     with pytest.raises(VaultError):
         v.add([str(tmp_path / "missing.pdf")], "Other")
     assert v.add([], "../../etc") == []
     (tmp_path / "a.txt").write_text("x")
     item = v.add([str(tmp_path / "a.txt")], "../../evil")[0]
-    assert ".." not in item["file"] and v.path(item["id"]).is_relative_to((tmp_path / "vault").resolve())
+    assert ".." not in item["category"]
+    with pytest.raises(VaultError):
+        v.open("../../index")
 
 
 def test_runnable_files_are_flagged(tmp_path):
@@ -67,6 +181,7 @@ def test_daemon_vault_methods(tmp_path):
     from tests.test_phase6 import _daemon
 
     d = _daemon()
+    d.vault = Vault(tmp_path / "vault", kdf_n=2 ** 10)
     f = tmp_path / "resume.pdf"
     f.write_bytes(b"x")
     out = []
@@ -75,11 +190,22 @@ def test_daemon_vault_methods(tmp_path):
         out.append(m)
 
     asyncio.run(d._m_vault_add({"paths": [str(f)], "category": "Resume"}, send, None))
+    assert out[-1]["type"] == "error" and "locked" in out[-1]["message"]
+    asyncio.run(d._m_vault_setup({"passcode": TEST_CODE}, send, None))
+    assert out[-1]["type"] == "vault_status" and out[-1]["unlocked"]
+    asyncio.run(d._m_vault_add({"paths": [str(f)], "category": "Resume"}, send, None))
     assert out[-1]["type"] == "vault_added"
     asyncio.run(d._m_vault_list({}, send, None))
     assert out[-1]["items"][0]["name"] == "resume.pdf"
-    asyncio.run(d._m_vault_path({"id": "nope"}, send, None))
+    asyncio.run(d._m_vault_open({"id": "nope"}, send, None))
     assert out[-1]["type"] == "error"
+    asyncio.run(d._m_vault_lock({}, send, None))
+    asyncio.run(d._m_vault_unlock({"passcode": "wrong-one"}, send, None))
+    assert out[-1]["type"] == "error"
+    asyncio.run(d._m_vault_unlock({"passcode": TEST_CODE}, send, None))
+    assert out[-1]["unlocked"]
+    # the passcode never reaches the event log
+    assert all(TEST_CODE not in str(e) for e in d.log.query(limit=200))
 
 
 def test_rename_migrates_keys_and_google_from_old_names(monkeypatch, tmp_path):

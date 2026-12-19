@@ -230,7 +230,7 @@ skips it). Tabs sit in a dock along the bottom:
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
 | Forecast | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
 | Profile | Your tech stack (found automatically in your git repos, plus anything you add), skills with levels, certificates, education, experience, links, repo projects and your resume. Certificates, marksheets and the resume link to files in your Vault |
-| Vault | Your personal files: marksheets, certificates, resume, ID scans, anything. Add with the Windows file picker, sort into folders, star, tag, search, open with one click. Stored only in `.akshaya\vault` on this laptop |
+| Vault | Your personal files: marksheets, certificates, resume, ID scans, anything. Add with the Windows file picker, sort into folders, star, tag, search, open with one click. Encrypted with your passcode in `.akshaya\vault` on this laptop |
 | Access | What Akshaya can reach: AI models and key labels, Google permissions in plain words (with Disconnect), GitHub, LeetCode, web search, phone, which folders he may read |
 
 The page only talks to the daemon through a fixed list of read and decide methods; links
@@ -238,10 +238,20 @@ open in your normal browser, and nothing from the web is loaded into the window.
 
 **Profile and Vault stay on this laptop.** `profile.json` and `vault\` live in your `.akshaya`
 folder. Akshaya never reads vault files and no AI model can reach them (the file indexer skips
-`.akshaya`). Files are only added through the Windows file picker; Remove moves a file to
-`vault\.trash`, so you can get it back from Explorer. Programs and scripts in the vault are
-shown in Explorer instead of being run. `.akshaya` is not backed up for you: copy `vault\`
-to OneDrive or a USB drive now and then.
+`.akshaya`).
+
+**The vault is locked.** The first time you open it you choose a passcode (4+ characters). It
+is never saved anywhere: it is turned into a key with scrypt, and that key unlocks a random
+256-bit file key. Every file, and the list of names and tags, is encrypted with AES-256-GCM,
+so a changed or cut-short file is refused instead of opened. The key stays only in the
+daemon's memory while unlocked; Lock, 10 minutes without use (`[vault] auto_lock_minutes`) or
+a daemon restart drops it. After 5 wrong tries each new try has to wait, from 30 s up to
+15 min. Open decrypts a temporary copy into `vault\.open\` for your normal program, and that
+folder is emptied on every lock. Remove moves the still-encrypted file to `vault\.trash`.
+Programs and scripts are never run. **There is no reset: forget the passcode and the files
+are gone.** Files left by the old unencrypted vault are encrypted and moved in when you set the
+passcode. `.akshaya` is not backed up for you: copy `vault\` (it is encrypted) to OneDrive or
+a USB drive now and then.
 
 His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
 **thinking** / **working** (silk strands drawn in / a ring of silk spun fast, legs tapping),

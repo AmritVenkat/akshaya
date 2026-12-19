@@ -31,9 +31,10 @@ UI_DIR = Path(__file__).with_name("ui")
 ALLOWED = {"chat", "inbox", "decide", "brief", "tasks", "calendar", "leetcode", "github",
            "mail", "scout", "timer", "capture", "privacy", "robot_state", "status",
            "google_changed", "chat_end", "access", "google_logout",
-           "profile_get", "profile_save", "vault_list", "vault_update", "vault_remove"}
-# vault_add and vault_path are not here: files are only ever picked with the Windows file
-# dialog (vaultAdd), and paths are resolved in Python (openVault), never by the page.
+           "profile_get", "profile_save", "vault_list", "vault_update", "vault_remove",
+           "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change"}
+# vault_add and vault_open are not here: files are only ever picked with the Windows file
+# dialog (vaultAdd), and decrypted paths are handled in Python (openVault), never by the page.
 
 
 class Bridge(QObject):
@@ -95,24 +96,23 @@ class Bridge(QObject):
         self.link.request("vault_add", {"paths": paths, "category": category},
                           lambda m: self.reply.emit(rid, json.dumps(m, default=str)))
 
-    def _vault_file(self, item_id: str, then) -> None:
+    @Slot(str, str)
+    def openVault(self, rid: str, item_id: str) -> None:
+        """Decrypt a copy into vault/.open and open it with its normal program. Programs and
+        scripts are only shown in Explorer, never run. The reply carries any error."""
         def got(m):
-            if m.get("type") != "vault_path":
-                return
-            p = Path(m["path"]).resolve()
-            if p.is_relative_to(vault_root().resolve()) and p.is_file():
-                then(p)
-        self.link.call("vault_path", {"id": item_id}, got)
-
-    @Slot(str)
-    def openVault(self, item_id: str) -> None:
-        """Open with its normal program; programs and scripts are only shown in Explorer."""
-        self._vault_file(item_id, lambda p: self._reveal(p) if runnable(p)
-                         else QDesktopServices.openUrl(QUrl.fromLocalFile(str(p))))
-
-    @Slot(str)
-    def revealVault(self, item_id: str) -> None:
-        self._vault_file(item_id, self._reveal)
+            if m.get("type") == "vault_path":
+                p = Path(m["path"]).resolve()
+                if p.is_relative_to((vault_root() / ".open").resolve()) and p.is_file():
+                    if runnable(p):
+                        self._reveal(p)
+                    else:
+                        QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+                    m = {"type": "vault_opened"}
+                else:
+                    m = {"type": "error", "message": "That file could not be opened."}
+            self.reply.emit(rid, json.dumps(m, default=str))
+        self.link.call("vault_open", {"id": item_id}, got)
 
     @staticmethod
     def _reveal(p: Path) -> None:

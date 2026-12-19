@@ -97,8 +97,12 @@ model = "base.en"
 device = "cpu"
 
 [robot]
-# Lightning across the screen when a task finishes (off = the bolt stays on the robot)
+# A web shot across the screen when a task finishes (off = the shot stays on the robot)
 lightning = true
+
+[vault]
+# Lock the encrypted vault after this many minutes without use
+auto_lock_minutes = 10
 
 [leetcode]
 # Your public LeetCode username (no login needed)
@@ -203,6 +207,7 @@ class Config:
     whisper_model: str = "base.en"
     whisper_device: str = "cpu"
     robot_lightning: bool = True
+    vault_auto_lock: float = 10.0
     raw: dict = field(default_factory=dict)
 
 
@@ -312,6 +317,7 @@ def load() -> Config:
         whisper_model=vo.get("model", "base.en"),
         whisper_device=vo.get("device", "cpu"),
         robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
+        vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

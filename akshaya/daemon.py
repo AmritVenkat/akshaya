@@ -50,7 +50,7 @@ class Daemon:
                                cfg.embed_model)
         self.hub = Hub(cfg, self.keys, self.log)
         self.approvals = Approvals(self.log._db, self.log._lock)
-        self.vault = Vault()
+        self.vault = Vault(auto_lock_minutes=cfg.vault_auto_lock)
         self.scout = Scout(cfg, self.router, self.keys, self.approvals, self.memory, self.hub,
                            self.log)
         self.agent = Agent(self.log, self.router, self.memory, self.files,
@@ -87,6 +87,7 @@ class Daemon:
         if self.cfg.reindex_hours > 0:
             self._spawn(self._reindex_loop())
         self._spawn(self._scheduler())
+        self._spawn(self._vault_watch())
         if os.name == "nt" and self.cfg.keep_awake_plugged:
             self._spawn(self._keep_awake())
         if self.cfg.ntfy_topic and self.cfg.phone_approvals:
@@ -542,6 +543,15 @@ class Daemon:
         self.log.emit("system", "profile updated", trigger="you")
         await send({"type": "profile", "profile": p})
 
+    async def _vault_watch(self) -> None:
+        """Auto-lock the vault (and empty vault/.open) once it has sat unused."""
+        while True:
+            await asyncio.sleep(30)
+            was = self.vault.status()["unlocked"]
+            self.vault.tick()
+            if was and not self.vault.status()["unlocked"]:
+                self.log.emit("system", "vault: locked after inactivity", trigger="system")
+
     async def _vault_op(self, send, fn, *args) -> None:
         from akshaya.vault import VaultError
 
@@ -576,9 +586,47 @@ class Daemon:
 
         await self._vault_op(send, go)
 
-    async def _m_vault_path(self, params, send, reader) -> None:
+    async def _m_vault_open(self, params, send, reader) -> None:
+        """Decrypt one file into vault/.open for the window to hand to its default program."""
         await self._vault_op(send, lambda: {"type": "vault_path",
-                                            "path": str(self.vault.path(str(params.get("id", ""))))})
+                                            "path": str(self.vault.open(str(params.get("id", ""))))})
+
+    # the passcode arrives in params and is never logged, stored or echoed back
+    async def _m_vault_status(self, params, send, reader) -> None:
+        await self._vault_op(send, lambda: {"type": "vault_status", **self.vault.status()})
+
+    async def _m_vault_setup(self, params, send, reader) -> None:
+        def go():
+            st = self.vault.setup(str(params.get("passcode", "")))
+            self.log.emit("system", f"vault: passcode set, encrypted ({st['moved']} file(s) moved in)",
+                          trigger="you")
+            return {"type": "vault_status", **st}
+        await self._vault_op(send, go)
+
+    async def _m_vault_unlock(self, params, send, reader) -> None:
+        def go():
+            try:
+                st = self.vault.unlock(str(params.get("passcode", "")))
+            except Exception:
+                self.log.emit("system", "vault: unlock refused", ok=False, trigger="you")
+                raise
+            self.log.emit("system", "vault: unlocked", trigger="you")
+            return {"type": "vault_status", **st}
+        await self._vault_op(send, go)
+
+    async def _m_vault_lock(self, params, send, reader) -> None:
+        def go():
+            st = self.vault.lock()
+            self.log.emit("system", "vault: locked", trigger="you")
+            return {"type": "vault_status", **st}
+        await self._vault_op(send, go)
+
+    async def _m_vault_change(self, params, send, reader) -> None:
+        def go():
+            st = self.vault.change_passcode(str(params.get("old", "")), str(params.get("new", "")))
+            self.log.emit("system", "vault: passcode changed", trigger="you")
+            return {"type": "vault_status", **st}
+        await self._vault_op(send, go)
 
     async def _m_google_logout(self, params, send, reader) -> None:
         """Forget the saved Google sign-in on this laptop (the token in the keyring)."""

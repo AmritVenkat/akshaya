@@ -467,6 +467,15 @@ main { position: relative; min-width: 0; min-height: 0; }
 .search:focus-within { border-color: var(--mint); }
 .search input { border: 0; outline: 0; background: none; width: 200px; }
 .btn i { font-size: 12px; }
+[hidden] { display: none !important; }
+/* the locked door */
+.vlock { max-width: 360px; margin: 48px auto; padding: 28px 28px 22px; display: grid; gap: 14px; justify-items: stretch; text-align: center; }
+.vlock h2 { margin: 0; font: 600 18px/1.2 var(--hud); letter-spacing: .04em; color: var(--ice); }
+.vlock .field { text-align: left; }
+.vlock-icon { justify-self: center; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--line); color: var(--mint); font-size: 22px; box-shadow: 0 0 24px rgba(255, 77, 106, .18); }
+.vlock-msg { min-height: 1.3em; margin: 0; color: var(--amber); font-size: 13px; }
+.vlock-note { margin: 0; color: var(--faint); font-size: 12px; }
 .vault-cats { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 36px 4px; }
 .vault-cats .chip b { font: 600 11px/1 var(--hud); color: var(--faint); }
 .vault-cats .chip[aria-pressed="true"] b { color: var(--mint); }
