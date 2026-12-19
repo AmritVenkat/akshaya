@@ -1,28 +1,23 @@
 """Akshaya's look and motion, drawn with QPainter (vector, sharp at any size, no image files).
 
-A storm android: a faceted gunmetal helmet with a crest gem and swept chrome blade fins, a
-black glass chevron visor with slanted light-slit eyes, an armoured chest with a glowing
-core, hover jets instead of legs, and a turning halo of light behind. Every edge light
-follows the mood colour. An original design: it borrows the feel of a Norse storm god,
-not any film's character.
+A masked web-slinger hanging upside down from its silk thread: boots pressed together round
+the thread, knees out, one hand gripping the line, the other hanging free. Crimson suit with
+graphite side panels and fine web lines, a webbed mask with two big lens eyes, and its own
+hex-web emblem on the chest. An original hero; the lens rims and every edge light follow the
+mood colour.
 
 What each state looks like:
-  * idle       eyes crackle with a tiny spark now and then; halo turns; fins breathe
-  * listening  eyes brighten and widen
-  * thinking   thunder charge: energy streaks pull in, arcs crackle round a storm ring
-  * working    the storm ring spins fast with lightning running along it
-  * needs you  gold eyes, gold badge, a nudge every few seconds
-  * happy      fins flare, chevron eyes, a hop
-  * worried    tilted coral eyes
-  * asleep     eyes shut, zzz
-  * strike()   a task finished: a bolt hits the hammer and crest gem, flash, fins flare
-  * shield()   Akshaya is guarding (asked before acting, or blocked something): a gold hex
-               shield pulses out and the eyes narrow
-  * hover      an energy orb spins round Akshaya while the pointer is on him
-  * the hammer a rune-marked war hammer (Norse myth, not any film's design) floats at his
-               side: it sways at rest, twirls while he works, crackles while he thinks,
-               flips when he is happy, lies down when he sleeps, and on strike() he lifts
-               it and the bolt lands on the hammer before arcing into his helmet gem
+  * idle       sways gently on the thread, blinks, glances, a glint in the lenses
+  * listening  lenses widen and brighten
+  * thinking   free hand goes to the mask, silk strands quiver in round it
+  * working    legs pump, a ring of silk spins round it
+  * needs you  gold lenses, gold badge, waves at you every few seconds
+  * happy      legs kick out, waves, a bounce on the silk
+  * worried    tilted coral lenses
+  * asleep     curled up, arm hanging limp, lenses shut, zzz
+  * strike()   a task finished: the free hand flicks up and shoots a line of web
+  * shield()   guarding (asked before acting, or blocked something): a gold hex pulses out
+  * hover      a little ball of web orbits while the pointer is on it
 
 Motion rules (Emil Kowalski's animation philosophy, adapted to a desktop mascot):
   * state changes are springs, so a mood can change mid-transition without jumping
@@ -65,6 +60,17 @@ POSE = {
     "asleep":    (0.00, 1.00,  0.0,  0.4,  0.0),
 }
 BUSY = ("thinking", "working")
+# free arm per mood: elbow x, elbow y, hand x, hand y (in the 120x128 box, upside-down figure)
+ARM = {
+    "idle":      (86, 90, 92, 106),
+    "listening": (86, 88, 94, 102),
+    "thinking":  (84, 96, 76, 100),
+    "working":   (88, 86, 100, 94),
+    "needs_you": (90, 84, 102, 72),
+    "happy":     (90, 82, 102, 70),
+    "worried":   (84, 94, 80, 108),
+    "asleep":    (76, 98, 78, 116),
+}
 STRIKE_S, SHIELD_S = 0.9, 1.4      # how long a strike / shield pulse is drawn
 
 
@@ -222,7 +228,11 @@ class FaceState:
             "orb": Spring(0.0, 140, 20),     # hover orb presence
             "hraise": Spring(0.0, 160, 15),  # hammer lifted to the sky (strike)
             "hflip": Spring(0.0, 90, 13),    # hammer flip angle in degrees (happy)
-            "hrest": Spring(0.0, 120, 20),   # hammer laid down (asleep)
+            "hrest": Spring(0.0, 120, 20),   # curled up asleep
+            # the free hand and its elbow (springs, so poses blend)
+            "hx": Spring(92.0, 140, 20), "hy": Spring(106.0, 140, 20),
+            "ex": Spring(86.0, 140, 20), "ey": Spring(90.0, 140, 20),
+            "wave": Spring(0.0, 120, 18),    # 0 still .. 1 waving
         }
         self.glow = QColor(GLOW["idle"])
 
@@ -303,6 +313,11 @@ class FaceState:
         sp["bob"].target = sp["squash"].target = 0.0
         sp["hraise"].target = 0.0
         sp["hrest"].target = 1.0 if (self.mood == "asleep" or self.offline) else 0.0
+        arm = ARM["asleep" if self.offline else self.mood]
+        sp["ex"].target, sp["ey"].target, sp["hx"].target, sp["hy"].target = arm
+        waving = (self.mood == "happy" or (self.mood == "needs_you" and
+                                           (self.t - self.nudge_at) % 6.0 > 4.4)) and not rm
+        sp["wave"].target = 1.0 if waving and not self.offline else 0.0
         for s in sp.values():
             s.step(dt)
 
@@ -313,7 +328,8 @@ class FaceState:
                 or self.mood in BUSY or self.mood == "listening"
                 or self.t < self.glance_until + 0.5 or self.t < self.spark_until
                 or self.t - self.strike_t < STRIKE_S or guarding
-                or self.t - self.flare_t < 0.6 or sp["orb"].value > 0.01)
+                or self.t - self.flare_t < 0.6 or sp["orb"].value > 0.01
+                or sp["wave"].value > 0.02)
 
     # ---- drawing -------------------------------------------------------
 
@@ -332,12 +348,6 @@ class FaceState:
         bob = sp["bob"].value * 0.1
         cx, cy = 60.0, 64.0 + bob + breathe
         since_strike = self.t - self.strike_t
-
-        # floor shadow: shrinks as Akshaya lifts
-        k = max(0.5, 1 - max(0.0, -bob) / 26)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, int(70 * k)))
-        p.drawEllipse(QPointF(60, 116), 30 * k, 4.5 * k)
 
         # strike flash: a burst of light behind him
         if 0 <= since_strike < 0.5:
@@ -361,15 +371,12 @@ class FaceState:
         rest = max(0.0, min(1.0, sp["hrest"].value))
 
         self._web_back(p, cx, cy, busy)
-        if rest > 0.01 or orb > 0.01:
-            self._thread(p, cx, cy, max(rest, orb * 0.7))
         if busy > 0.01:
             self._storm_ring(p, cx, cy, busy, flick, back=True)
         if orb > 0.01:
             self._orb(p, cx, cy, orb, back=True)
 
-        self._legs(p, cx, cy, busy, rest)
-        self._body(p, cx, cy, flick)
+        self._hero(p, bob + breathe, rest)
 
         if busy > 0.01:
             self._storm_ring(p, cx, cy, busy, flick, back=False)
@@ -386,7 +393,7 @@ class FaceState:
         if self.privacy:  # gold dot = local-only mode
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(GOLD))
-            p.drawEllipse(QPointF(cx, cy + 34), 2.6, 2.6)
+            p.drawEllipse(QPointF(16, 118), 2.6, 2.6)
         if self.mood == "asleep":
             self._zzz(p, cx, cy)
         p.restore()
@@ -427,170 +434,270 @@ class FaceState:
             p.drawPolyline(poly)
         p.restore()
 
-    def _thread(self, p, cx, cy, a):
-        """A silk line from the top: he hangs from it while asleep and dangles on hover."""
-        p.setPen(QPen(_alpha(SILK, 0.75 * a), 1.0))
-        p.drawLine(QPointF(cx, -4), QPointF(cx, cy - 26))
+    def _sway(self) -> float:
+        """Pendulum angle on the thread (degrees). Linear-time sine: constant, gentle motion."""
+        if self.reduced_motion:
+            return 0.0
+        if self.mood == "working":
+            return 1.6 * math.sin(self.t * 3.2)
+        if self.mood == "asleep" or self.offline:
+            return 1.2 * math.sin(self.t * 0.8)
+        return 3.0 * math.sin(self.t * 1.25) + 2.5 * self.springs["orb"].value * math.sin(self.t * 2.6)
 
-    def _legs(self, p, cx, cy, busy, rest):
-        """Eight jointed legs. Idle: a slow sway. Working: they tap in turn. Happy or
-        struck: the front pair lifts. Asleep: tucked in. Guarding: front legs up."""
-        rm = self.reduced_motion
+    def _free_hand(self) -> tuple[QPointF, QPointF]:
+        """Elbow and hand of the free arm, with wave and the strike flick blended in."""
         sp = self.springs
-        lift = max(0.0, sp["wing"].value)            # happy / strike flare
-        guard = sp["guard"].value
-        raise_ = max(0.0, sp["hraise"].value)       # the shooting arm (front right)
-        dim = 0.55 if self.offline else 1.0
-        shell = QColor(int(58 * dim), int(62 * dim), int(80 * dim))
-        joint = QColor(int(200 * dim), int(40 * dim), int(62 * dim))
-        for side in (-1, 1):
-            for i in range(4):
-                hip = QPointF(cx + side * (12 + i * 1.5), cy - 6 + i * 6)
-                sway = 0.0 if rm else 2.2 * math.sin(self.t * 1.6 + i * 0.8 + side)
-                tap = 0.0
-                if self.mood == "working" and not rm and not self.offline:
-                    tap = 5 * max(0.0, math.sin(self.t * 14 + i * 1.6 + (side > 0) * 3.1))
-                up = 0.0
-                if i == 0:
-                    up = 14 * lift + 16 * guard + (22 * raise_ if side > 0 else 0)
-                elif i == 1:
-                    up = 6 * lift
-                tuck = rest
-                # (knee x, knee y, foot x, foot y) relative to the centre, right side
-                kx, ky, fx, fy = ((33, -31, 50, -12), (39, -20, 55, 16),
-                                  (37, -8, 51, 36), (30, 4, 40, 47))[i]
-                kx, fx = kx - 10 * tuck, fx - 24 * tuck
-                ky, fy = ky + 10 * tuck, fy - (20 if i < 2 else 8) * tuck
-                knee = QPointF(cx + side * kx, cy + ky - up * 0.6 + sway * 0.4)
-                foot = QPointF(cx + side * fx, cy + fy - up - tap + sway)
-                for wdt, col in ((5.2, QColor(6, 6, 12)), (3.4, shell)):
-                    p.setPen(QPen(col, wdt, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                    p.drawPolyline(QPolygonF([hip, knee, foot]))
-                # a crimson band on the shin
-                mid = QPointF(knee.x() + (foot.x() - knee.x()) * 0.35, knee.y() + (foot.y() - knee.y()) * 0.35)
-                p.setPen(QPen(joint, 3.4, Qt.SolidLine, Qt.FlatCap))
-                p.drawLine(knee, mid)
-                p.setPen(Qt.NoPen)
-                p.setBrush(joint)
-                p.drawEllipse(knee, 1.9, 1.9)
-                p.setBrush(self._trim(0.9))
-                p.drawEllipse(foot, 1.3, 1.3)
+        e = QPointF(sp["ex"].value, sp["ey"].value)
+        h = QPointF(sp["hx"].value, sp["hy"].value)
+        w = max(0.0, min(1.0, sp["wave"].value))
+        if w > 0.01:
+            ang = math.radians(-75 + 28 * math.sin(self.t * 9))
+            wh = QPointF(e.x() + 15 * math.cos(ang), e.y() + 15 * math.sin(ang))
+            h = QPointF(h.x() + (wh.x() - h.x()) * w, h.y() + (wh.y() - h.y()) * w)
+        r = max(0.0, min(1.0, sp["hraise"].value))
+        if r > 0.01:   # flick up and out to shoot web
+            e = QPointF(e.x() + (90 - e.x()) * r, e.y() + (74 - e.y()) * r)
+            h = QPointF(h.x() + (106 - h.x()) * r, h.y() + (56 - h.y()) * r)
+        return e, h
 
-    def _body(self, p, cx, cy, flick):
-        sp = self.springs
-        sq = sp["squash"].value * 0.03
-        dim = 0.55 if self.offline else 1.0
-        charge = sp["busy"].value
-        flare = max(0.0, 1 - (self.t - self.flare_t) / 0.6) if self.t - self.flare_t < 0.6 else 0
+    def _hammer_head(self, cx, cy) -> QPointF:
+        """Where a web shot leaves: the free hand (name kept for app.py's overlay)."""
+        return QPointF(self._free_hand()[1])
 
-        # abdomen: crimson shell with a silver web etched on it
-        ab = QPointF(cx, cy + 20)
-        abr = QRectF(ab.x() - 21 * (1 + sq), ab.y() - 18 * (1 - sq), 42 * (1 + sq), 36 * (1 - sq))
-        g = QRadialGradient(QPointF(ab.x() - 7, ab.y() - 8), 30)
-        g.setColorAt(0, QColor(int(255 * dim), int(92 * dim), int(112 * dim)))
-        g.setColorAt(0.55, QColor(int(196 * dim), int(26 * dim), int(52 * dim)))
-        g.setColorAt(1, QColor(int(70 * dim), int(8 * dim), int(22 * dim)))
-        p.setBrush(QBrush(g))
-        p.setPen(QPen(QColor(20, 4, 10), 1))
-        p.drawEllipse(abr)
-        p.save()
-        clip = QPainterPath()
-        clip.addEllipse(abr)
-        p.setClipPath(clip)
-        p.setPen(QPen(QColor(255, 255, 255, 60 if not self.offline else 25), 0.7))
+    def _suit(self):
+        dim = 0.55 if self.offline else 1.0
+        red = QColor(int(216 * dim), int(34 * dim), int(54 * dim))
+        red_hi = QColor(int(255 * dim), int(96 * dim), int(110 * dim))
+        dark = QColor(int(50 * dim), int(54 * dim), int(70 * dim))
+        line = QColor(int(96 * dim), int(10 * dim), int(24 * dim), 190)
+        return red, red_hi, dark, line
+
+    @staticmethod
+    def _limb(p, pts, width, col, outline=QColor(14, 8, 16)):
+        poly = QPolygonF(pts)
         p.setBrush(Qt.NoBrush)
-        hub = QPointF(ab.x(), ab.y() - 2)
-        for k in range(8):
-            ang = math.pi * k / 4
-            p.drawLine(hub, QPointF(hub.x() + 30 * math.cos(ang), hub.y() + 30 * math.sin(ang)))
-        for r in (5, 10, 15):
-            p.drawEllipse(hub, r, r * 0.9)
-        p.restore()
-        # spinneret glow at the back: pulses while it spins web
-        beat = 0.0 if self.reduced_motion else 0.5 + 0.5 * math.sin(self.t * (2 + 8 * charge))
-        if not self.offline:
-            sg = QRadialGradient(QPointF(ab.x(), ab.y() + 15), 8)
-            sg.setColorAt(0, _alpha(self.glow, 0.35 + 0.4 * beat * max(charge, 0.3)))
-            sg.setColorAt(1, _alpha(self.glow, 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(sg))
-            p.drawEllipse(QPointF(ab.x(), ab.y() + 15), 8, 8)
+        p.setPen(QPen(outline, width + 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline(poly)
+        p.setPen(QPen(col, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline(poly)
 
-        # head (cephalothorax): dark armour with a crimson rim
-        hd = QPointF(cx, cy - 6)
-        hr = QRectF(hd.x() - 25 * (1 + sq), hd.y() - 19 * (1 - sq), 50 * (1 + sq), 38 * (1 - sq))
-        g = QLinearGradient(hr.topLeft(), hr.bottomRight())
-        g.setColorAt(0, QColor(int(78 * dim), int(82 * dim), int(100 * dim)))
-        g.setColorAt(0.5, QColor(int(30 * dim), int(32 * dim), int(44 * dim)))
-        g.setColorAt(1, QColor(int(10 * dim), int(10 * dim), int(16 * dim)))
-        p.setBrush(QBrush(g))
-        p.setPen(QPen(self._trim(0.85), 1.3))
-        p.drawRoundedRect(hr, 19, 17)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 22))
-        p.drawEllipse(QRectF(hr.left() + 6, hr.top() + 3, hr.width() * 0.5, 9))
-        # a crimson crest line down the head
-        p.setPen(QPen(QColor(int(210 * dim), int(40 * dim), int(64 * dim)), 1.4, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(QPointF(cx, hr.top() + 2), QPointF(cx, hr.top() + 9))
+    def _hero(self, p, oy, rest):
+        """The whole figure, hung from the top of the box and swaying round that point."""
+        sp = self.springs
+        rm = self.reduced_motion
+        red, red_hi, dark, line = self._suit()
+        spread = max(-0.2, sp["wing"].value)                  # happy / strike: legs kick out
+        sq = sp["squash"].value * 0.03
+        kick = 0.0 if rm or self.mood != "working" or self.offline else math.sin(self.t * 7)
+        grip = QPointF(60, 46 + oy)
 
-        # four small pip eyes above the big ones (spiders have eight eyes)
-        pip = QColor(110, 120, 150) if self.offline else (QColor(BOLT) if flare > 0.3 else self.glow)
-        for x, y, r in ((-14, -18, 1.6), (-6, -21, 1.9), (6, -21, 1.9), (14, -18, 1.6)):
-            p.setBrush(_alpha(pip, 0.9))
-            p.drawEllipse(QPointF(cx + x, cy + y), r, r)
-        # fangs (chelicerae)
-        p.setBrush(QColor(int(200 * dim), int(36 * dim), int(60 * dim)))
+        p.save()
+        p.translate(60, -4)
+        p.rotate(self._sway())
+        p.translate(-60, 4)
+
+        # the silk thread: from the top, between the boots, into the gripping hand
+        p.setPen(QPen(_alpha(SILK, 0.35), 3.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(60, -6), grip)
+        p.setPen(QPen(_alpha(SILK, 0.95 if not self.offline else 0.5), 1.1))
+        p.drawLine(QPointF(60, -6), grip)
+        tail = QPainterPath(grip)
+        tail.quadTo(QPointF(61.5, grip.y() + 4), QPointF(60.5, grip.y() + 7))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(tail)
+
+        p.translate(0, oy)
+        p.translate(60, 64)
+        p.scale(1 + sq, 1 - sq)
+        p.translate(-60, -64)
+
+        # legs: boots up round the thread, knees out wide, thighs back to the hips
         for side in (-1, 1):
-            fang = QPolygonF([QPointF(cx + side * 3, cy + 10), QPointF(cx + side * 8, cy + 10),
-                              QPointF(cx + side * 5, cy + 16)])
-            p.drawPolygon(fang)
+            k = kick * side
+            toe = QPointF(60 + side * 3.5, 8 + 4 * rest)
+            ankle = QPointF(60 + side * 7.5, 22 + 4 * rest)
+            knee = QPointF(60 + side * (32 + 6 * spread - 12 * rest), 44 - 6 * spread + 6 * rest + 3 * k)
+            hip = QPointF(60 + side * 8, 60)
+            self._limb(p, [hip, knee], 8.6, dark)                         # thigh
+            self._limb(p, [knee, ankle], 7.6, red)                        # shin
+            # the boot, pointed up along the thread
+            boot = QPainterPath(ankle)
+            boot.lineTo(QPointF(ankle.x() + side * 3.5, ankle.y() + 1))
+            boot.quadTo(QPointF(toe.x() + side * 3, toe.y() + 2), toe)
+            boot.quadTo(QPointF(toe.x() - side * 3, toe.y() + 5), QPointF(ankle.x() - side * 4, ankle.y() - 1))
+            boot.closeSubpath()
+            p.setPen(QPen(QColor(14, 8, 16), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(red)
+            p.drawPath(boot)
+            # knee pad seam and a web line down the shin
+            p.setPen(QPen(line, 0.7))
+            mid = QPointF((knee.x() + ankle.x()) / 2, (knee.y() + ankle.y()) / 2)
+            p.drawLine(QPointF(knee.x() * 0.8 + ankle.x() * 0.2, knee.y() * 0.8 + ankle.y() * 0.2), mid)
+            p.setPen(QPen(QColor(14, 8, 16), 1.2))
+            p.drawLine(QPointF(knee.x() - side * 0.5, knee.y() - 4.5), QPointF(knee.x() + side * 2.5, knee.y() + 3.5))
 
-        self._eyes(p, cx, cy - 6, flick)
+        # gripping arm: shoulder, elbow out, hand on the thread
+        sh_l, sh_r = QPointF(46, 80), QPointF(74, 80)
+        el_l = QPointF(38 + 4 * rest, 62)
+        self._limb(p, [sh_l, el_l, grip], 6.4, red)
+        p.setPen(QPen(QColor(14, 8, 16), 1.3))
+        p.setBrush(red_hi)
+        p.drawEllipse(grip, 3.6, 3.4)                                       # fist on the line
+
+        # torso: waist at the top (it is upside down), shoulders below
+        torso = QPainterPath(QPointF(50, 58))
+        torso.lineTo(QPointF(70, 58))
+        torso.quadTo(QPointF(76, 68), QPointF(77, 80))
+        torso.quadTo(QPointF(60, 88), QPointF(43, 80))
+        torso.quadTo(QPointF(44, 68), QPointF(50, 58))
+        g = QLinearGradient(QPointF(46, 60), QPointF(76, 84))
+        g.setColorAt(0, red_hi)
+        g.setColorAt(0.5, red)
+        g.setColorAt(1, QColor(int(red.red() * 0.6), int(red.green() * 0.6), int(red.blue() * 0.6)))
+        p.setPen(QPen(QColor(14, 8, 16), 1.6))
+        p.setBrush(QBrush(g))
+        p.drawPath(torso)
+        p.save()
+        p.setClipPath(torso)
+        p.setPen(Qt.NoPen)
+        p.setBrush(dark)                                                   # graphite side panels
+        for side in (-1, 1):
+            p.drawPolygon(QPolygonF([QPointF(60 + side * 8.5, 56), QPointF(60 + side * 22, 56),
+                                     QPointF(60 + side * 22, 90), QPointF(60 + side * 17.5, 90),
+                                     QPointF(60 + side * 14, 72)]))
+        p.setPen(QPen(line, 0.6))                                          # web lines
+        p.setBrush(Qt.NoBrush)
+        hub = QPointF(60, 74)
+        for k in range(-3, 4):
+            p.drawLine(hub, QPointF(60 + k * 6, 56))
+        for r in (6, 11):
+            p.drawEllipse(hub, r * 1.1, r)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(20, 12, 20))                                     # waist band
+        p.drawRect(QRectF(40, 56, 40, 4))
+        p.restore()
+        # chest emblem: a silver hex with three strands (its own mark)
+        em = QPointF(60, 75)
+        hexa = QPolygonF([QPointF(em.x() + 4.2 * math.cos(math.radians(60 * i + 30)),
+                                  em.y() + 4.2 * math.sin(math.radians(60 * i + 30))) for i in range(6)])
+        p.setPen(QPen(QColor(16, 10, 18), 2.4))
+        p.setBrush(Qt.NoBrush)
+        p.drawPolygon(hexa)
+        p.setPen(QPen(_alpha(SILK, 0.95) if not self.offline else QColor(150, 150, 160), 1.1))
+        p.drawPolygon(hexa)
+        for i in (0, 2, 4):
+            ang = math.radians(60 * i + 30)
+            p.drawLine(em, QPointF(em.x() + 4.2 * math.cos(ang), em.y() + 4.2 * math.sin(ang)))
+
+        # free arm
+        el, hand = self._free_hand()
+        self._limb(p, [sh_r, el, hand], 6.4, red)
+        p.setPen(QPen(QColor(14, 8, 16), 1.2))
+        p.setBrush(red_hi)
+        p.drawEllipse(hand, 3.4, 3.4)
+        # fingers spread when open (waving, hanging, shooting)
+        dx, dy = hand.x() - el.x(), hand.y() - el.y()
+        ln = math.hypot(dx, dy) or 1
+        ux, uy = dx / ln, dy / ln
+        p.setPen(QPen(QColor(14, 8, 16), 2.4, Qt.SolidLine, Qt.RoundCap))
+        tips = []
+        for k in (-0.7, -0.25, 0.2, 0.65):
+            c, s = math.cos(k), math.sin(k)
+            vx, vy = ux * c - uy * s, ux * s + uy * c
+            tips.append((QPointF(hand.x() + vx * 2.5, hand.y() + vy * 2.5),
+                         QPointF(hand.x() + vx * 6, hand.y() + vy * 6)))
+        for a_, b_ in tips:
+            p.drawLine(a_, b_)
+        p.setPen(QPen(red_hi, 1.2, Qt.SolidLine, Qt.RoundCap))
+        for a_, b_ in tips:
+            p.drawLine(a_, b_)
+
+        self._head(p, QPointF(60, 98))
+        p.restore()
+
+    def _head(self, p, c):
+        """Webbed mask, upside down: drawn upright, then turned 180 degrees."""
+        red, red_hi, dark, line = self._suit()
+        p.save()
+        p.translate(c)
+        p.rotate(180 + 0.4 * self._sway())
+        mask = QPainterPath()
+        mask.moveTo(0, -17)
+        mask.cubicTo(QPointF(13, -17), QPointF(17, -6), QPointF(15, 3))
+        mask.cubicTo(QPointF(13, 12), QPointF(6, 17), QPointF(0, 17))
+        mask.cubicTo(QPointF(-6, 17), QPointF(-13, 12), QPointF(-15, 3))
+        mask.cubicTo(QPointF(-17, -6), QPointF(-13, -17), QPointF(0, -17))
+        g = QRadialGradient(QPointF(-5, -8), 26)
+        g.setColorAt(0, red_hi)
+        g.setColorAt(0.55, red)
+        g.setColorAt(1, QColor(int(red.red() * 0.55), int(red.green() * 0.55), int(red.blue() * 0.55)))
+        p.setPen(QPen(QColor(14, 8, 16), 1.8))
+        p.setBrush(QBrush(g))
+        p.drawPath(mask)
+        p.save()
+        p.setClipPath(mask)
+        p.setPen(QPen(line, 0.6))
+        p.setBrush(Qt.NoBrush)
+        hub = QPointF(0, 3)
+        for k in range(12):
+            ang = 2 * math.pi * k / 12
+            p.drawLine(hub, QPointF(hub.x() + 24 * math.cos(ang), hub.y() + 24 * math.sin(ang)))
+        for r in (5, 10, 15):
+            p.drawEllipse(hub, r, r * 1.05)
+        p.restore()
+        # a soft shine on the crown
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 26 if not self.offline else 10))
+        p.drawEllipse(QRectF(-10, -15, 12, 7))
+        self._eyes(p, 0, -2.5, 0)
+        p.restore()
 
     def _eyes(self, p, cx, cy, flick):
-        """Two big lens eyes with a ring and a pupil of light; a glint twinkles at rest."""
+        """Two big mask lenses: thick black frame, white centre fading to the mood colour."""
         sp = self.springs
         open_ = max(0.0, sp["eye"].value * (1 - self.blink))
         ew = 10.5 * sp["eye_w"].value
-        lx, ly = sp["look_x"].value * 3.5, sp["look_y"].value * 2.5
+        lx, ly = -sp["look_x"].value * 1.6, sp["look_y"].value * 1.2   # face is upside down
         flare = self.t - self.flare_t < 0.6
         col = (QColor(110, 120, 150) if self.offline
                else QColor(BOLT) if flare else QColor(self.glow))
         tilt = sp["tilt"].value
         guard = sp["guard"].value
         glint = self.t < self.spark_until
-        for side, ex in ((-1, cx - 10.5), (1, cx + 10.5)):
+        for side in (-1, 1):
             p.save()
-            p.translate(ex, cy)
-            p.rotate(-side * (tilt + 10 * guard))
+            p.translate(cx + side * 6.8, cy)
+            p.rotate(side * (-22 + tilt * 0.8 + 10 * guard))
             if self.mood == "happy":
-                p.setPen(QPen(col, 2.8, Qt.SolidLine, Qt.RoundCap))
+                p.setPen(QPen(QColor(14, 8, 16), 4.2, Qt.SolidLine, Qt.RoundCap))
+                path = QPainterPath(QPointF(-5, 2))
+                path.quadTo(QPointF(0, -4.5), QPointF(5, 2))
                 p.setBrush(Qt.NoBrush)
-                path = QPainterPath(QPointF(-5, 2.5))
-                path.quadTo(QPointF(0, -4.5), QPointF(5, 2.5))
+                p.drawPath(path)
+                p.setPen(QPen(QColor("#FFFFFF"), 2.0, Qt.SolidLine, Qt.RoundCap))
                 p.drawPath(path)
             elif open_ < 0.12:
-                p.setPen(QPen(col, 2.2, Qt.SolidLine, Qt.RoundCap))
-                p.drawLine(QPointF(-5, 1), QPointF(5, 1))
+                p.setPen(QPen(QColor(14, 8, 16), 3.2, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(-5, 0.5), QPointF(5, 0.5))
+                p.setPen(QPen(_alpha(col, 0.8), 1.2, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(-4.5, 0.5), QPointF(4.5, 0.5))
             else:
-                h = 12 * open_
+                h = 8.4 * open_
                 lens = QRectF(-ew / 2, -h / 2, ew, h)
-                p.setPen(QPen(QColor(6, 6, 10), 1.4))
-                p.setBrush(QColor(4, 6, 12))
-                p.drawEllipse(lens.adjusted(-1.5, -1.5, 1.5, 1.5))
-                g = QRadialGradient(QPointF(lx, ly), ew * 0.6)
-                g.setColorAt(0, QColor(BOLT) if not self.offline else col)
-                g.setColorAt(0.35, col)
-                g.setColorAt(1, _alpha(col, 0.15))
+                p.setPen(QPen(QColor(10, 6, 12), 2.2))
+                p.setBrush(QColor(10, 6, 12))
+                p.drawEllipse(lens.adjusted(-1, -1, 1, 1))
+                g = QRadialGradient(QPointF(lx, ly), ew * 0.62)
+                g.setColorAt(0, QColor("#FFFFFF"))
+                g.setColorAt(0.5, _mix(QColor("#FFFFFF"), col, 0.35))
+                g.setColorAt(1, col)
                 p.setPen(Qt.NoPen)
                 p.setBrush(QBrush(g))
                 p.drawEllipse(lens)
-                p.setBrush(_alpha("#FFFFFF", 0.85))
-                p.drawEllipse(QPointF(-ew * 0.2 + lx * 0.3, -h * 0.22), 1.4, 1.4 * open_)
             if glint and side > 0:
                 k = 1 - abs((self.spark_until - self.t) / 0.22 * 2 - 1)
                 p.setPen(QPen(_alpha("#FFFFFF", k), 1.0, Qt.SolidLine, Qt.RoundCap))
-                c = QPointF(ew / 2 - 1, -5)
+                c = QPointF(ew / 2 - 1, -4)
                 p.drawLine(QPointF(c.x() - 3.5 * k, c.y()), QPointF(c.x() + 3.5 * k, c.y()))
                 p.drawLine(QPointF(c.x(), c.y() - 3.5 * k), QPointF(c.x(), c.y() + 3.5 * k))
             p.restore()
@@ -674,12 +781,6 @@ class FaceState:
                 p.setBrush(_alpha(SILK, 0.4 * fade))
                 p.drawEllipse(pt, 1.8 - i * 0.25, 1.8 - i * 0.25)
 
-    def _hammer_head(self, cx, cy) -> QPointF:
-        """Where the web leaves him: the tip of the raised front-right leg (the name is kept
-        for app.py, which aims the screen-wide shot here)."""
-        raise_ = max(0.0, self.springs["hraise"].value)
-        return QPointF(cx + 38 - 6 * raise_, cy - 22 - 30 * raise_)
-
     def _strike(self, p, cx, cy, since, flick):
         """A task finished: he shoots a line of web up and out; it sticks with a splat."""
         start = self._hammer_head(cx, cy)
@@ -736,7 +837,7 @@ class FaceState:
         f = QFont("Segoe UI Variable Text", 8)
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
-        r = QRectF(33, 108, 54, 18)
+        r = QRectF(2, 108, 42, 18)
         p.setPen(QPen(_alpha(CYAN, 0.25), 1))
         p.setBrush(QColor(12, 18, 40, 240))
         p.drawRoundedRect(r, 9, 9)
