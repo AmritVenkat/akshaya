@@ -14,6 +14,7 @@ from typing import Awaitable, Callable
 from akshaya import config
 from akshaya.connectors import github as gh
 from akshaya.connectors import google as gg
+from akshaya.connectors import health as hl
 from akshaya.connectors import leetcode as lc
 from akshaya.events import EventLog
 from akshaya.keys import KeyStore
@@ -104,6 +105,14 @@ class Hub:
     async def tasks(self, emit: Emit | None = None, force: bool = False) -> list[dict]:
         return await self._run("tasks", "tasks.list", gg.tasks_list, emit=emit, force=force)
 
+    async def health(self, days: int = 7, emit: Emit | None = None, force: bool = False,
+                     privacy: bool = False) -> dict:
+        """Steps, sleep and resting heart rate from the Google Health API."""
+        if privacy:   # local-only mode: no call leaves the laptop
+            raise ConnectorError("Fitness is off in local-only mode.")
+        return await self._run(f"health:{days}", f"health.summary {days}d", hl.summary, days,
+                               emit=emit, force=force)
+
     async def brief(self, emit: Emit | None = None, force: bool = False) -> dict:
         """Today's tasks, events, streak, important mail and repo health, fetched together."""
         async def safe(coro):
@@ -128,7 +137,7 @@ class Hub:
 
 
 def _friendly(e: Exception) -> str:
-    if isinstance(e, (gg.NeedsLogin, gh.GitHubError, lc.LeetCodeError, ConnectorError)):
+    if isinstance(e, (gg.NeedsLogin, gh.GitHubError, lc.LeetCodeError, ConnectorError, hl.HealthError)):
         return str(e)
     name = type(e).__name__
     if name == "HttpError":

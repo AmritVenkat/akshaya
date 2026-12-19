@@ -177,6 +177,8 @@ akshaya brief                 # today's events, tasks, important mail, LeetCode,
 akshaya github                # repos, CI, stale branches, open PRs, review requests
 akshaya leetcode              # streak, weak topics, suggested next problem
 akshaya google login          # one-time browser sign-in for Gmail, Calendar, Tasks
+akshaya health                # steps, sleep, resting heart rate (Google Health API)
+akshaya health login          # separate one-time sign-in, read-only fitness scopes
 akshaya mail                  # important unread; or: akshaya mail "hackathon newer_than:7d"
 akshaya calendar --days 7
 akshaya tasks
@@ -187,6 +189,16 @@ GitHub token with `akshaya keys add github`; save the Google OAuth client (Deskt
 `~/.akshaya/credentials.json`, then `akshaya google login`. The Google refresh token is stored
 in Windows Credential Manager. While the OAuth app is in Testing, Google expires the
 sign-in after 7 days; Akshaya tells you to run `akshaya google login` again.
+
+**Fitness (Google Health API).** One-time setup: in Google Cloud (same project as Gmail)
+enable **Google Health API**, add these scopes on the consent screen's Data access page,
+and keep yourself as a test user:
+`googlehealth.activity_and_fitness.readonly`, `googlehealth.sleep.readonly`,
+`googlehealth.health_metrics_and_measurements.readonly`. Sign in once to the **Google Health**
+app on your phone (otherwise the API says ACCOUNT_NOT_LINKED), then run
+`akshaya health login`. It is a separate sign-in from Gmail, read-only, stored in Windows
+Credential Manager. Ask "how did I sleep?" or "steps this week?": fitness answers stay on the
+local model, and local-only mode blocks the calls.
 
 Chat pulls in only the connector a question is about ("any important emails?", "is my CI
 green?", "what's on my calendar tomorrow?"). Mail stays on the local model. Results are

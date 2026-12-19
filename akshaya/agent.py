@@ -51,6 +51,8 @@ MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|inbox|gmail)\b", re.I)
 CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|tomorrow|"
                         r"this week|free time)\b", re.I)
 TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
+FIT_INTENT = re.compile(r"\b(steps?|walked|walking|sleep|slept|heart ?rate|bpm|fitness|"
+                        r"workouts?|exercise|active|activity level|calories)\b", re.I)
 BRIEF_INTENT = re.compile(r"\b(brief|briefing|my day|what'?s up today|catch me up)\b", re.I)
 
 PROPOSE_INTENT = re.compile(
@@ -328,6 +330,11 @@ class Agent:
             await add("calendar", self.hub.calendar(7, emit), gg.calendar_text)
         if TASK_INTENT.search(text):
             await add("tasks", self.hub.tasks(emit), gg.tasks_text)
+        if FIT_INTENT.search(text):
+            from akshaya.connectors import health as hl
+            await add("fitness", self.hub.health(7, emit, privacy=self.router.privacy),
+                      hl.summary_text)
+            private = True  # health data stays on the local model
         if not blocks:
             return "", False
         return "Live data from the user's accounts:\n" + "\n".join(blocks), private

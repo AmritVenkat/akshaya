@@ -156,6 +156,34 @@ def calendar_cmd(days: int, force: bool) -> int:
     return 0
 
 
+def health_cmd(action: str, days: int, force: bool) -> int:
+    from akshaya.connectors import health as hl
+
+    if action == "login":
+        try:
+            hl.login()
+        except hl.NeedsLogin as e:
+            err.print(f"[red]✖ {e}[/]")
+            return 1
+        console.print("[green]✔ Google Health connected.[/] Token saved in Windows Credential Manager.")
+        console.print("[dim]If it says ACCOUNT_NOT_LINKED later: sign in once to the Google Health app on your phone.[/]")
+        return 0
+    if action == "logout":
+        hl.logout()
+        console.print("Google Health disconnected. Also remove access at myaccount.google.com/permissions.")
+        return 0
+    if not hl.is_connected():
+        console.print("[yellow]![/] Fitness isn't connected. Run: [bold]akshaya health login[/]")
+        return 1
+    s = _call("health", {"days": days, "force": force}, "Reading Google Health…")
+    if s is None:
+        return 1
+    console.print(hl.summary_text(s))
+    for e in s.get("errors", []):
+        console.print(f"[dim]  ({e})[/]")
+    return 0
+
+
 def tasks_cmd(force: bool) -> int:
     ts = _call("tasks", {"force": force}, "Reading Google Tasks…")
     if ts is None:
@@ -380,6 +408,10 @@ def add_parsers(sub) -> None:
     c.add_argument("--force", action="store_true")
     t = sub.add_parser("tasks", help="open Google Tasks")
     t.add_argument("--force", action="store_true")
+    h = sub.add_parser("health", help="steps, sleep and resting heart rate (Google Health)")
+    h.add_argument("action", nargs="?", default="show", choices=["show", "login", "logout"])
+    h.add_argument("--days", type=int, default=7)
+    h.add_argument("--force", action="store_true")
     b = sub.add_parser("brief", help="today's tasks, events, mail, streak, repo health")
     b.add_argument("--force", action="store_true")
 
@@ -403,4 +435,6 @@ def dispatch(args) -> int | None:
         return tasks_cmd(args.force)
     if args.cmd == "brief":
         return brief_cmd(args.force)
+    if args.cmd == "health":
+        return health_cmd(args.action, args.days, args.force)
     return None

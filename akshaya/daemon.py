@@ -810,6 +810,17 @@ class Daemon:
 
     # ---- inbox / scout -------------------------------------------------
 
+    async def _m_health(self, params, send, reader) -> None:
+        from akshaya.hub import ConnectorError
+
+        try:
+            s = await self.hub.health(int(params.get("days", 7)), force=bool(params.get("force")),
+                                      privacy=self.router.privacy)
+        except ConnectorError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "health", "data": s})
+
     async def _m_inbox(self, params, send, reader) -> None:
         status = params.get("status", "pending")
         cards = self.approvals.list(None if status == "all" else status, int(params.get("limit", 50)))
