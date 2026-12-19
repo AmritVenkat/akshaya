@@ -54,7 +54,7 @@ class Daemon:
         self.scout = Scout(cfg, self.router, self.keys, self.approvals, self.memory, self.hub,
                            self.log)
         self.agent = Agent(self.log, self.router, self.memory, self.files,
-                           cfg.allow_cloud_snippets, self.hub, self.approvals)
+                           cfg.allow_cloud_snippets, self.hub, self.approvals, cfg.web_search)
         self._scout_lock = asyncio.Lock()
         self.timer: dict | None = None
         self._timer_task: asyncio.Task | None = None

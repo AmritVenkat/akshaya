@@ -23,7 +23,8 @@ from akshaya.files import FileIndex
 from akshaya.hub import ConnectorError, Hub, brief_text
 from akshaya.llm import ModelError
 from akshaya.memory import Memory
-from akshaya import organize
+from akshaya import organize, toolroute
+from akshaya.search import SearchError, web_search
 from akshaya.projects import project_detail
 from akshaya.router import Router
 
@@ -67,7 +68,7 @@ REMEMBER = re.compile(r"^\s*(please\s+)?remember( that)?\s+(?P<fact>.+)$", re.I 
 class Agent:
     def __init__(self, log: EventLog, router: Router, memory: Memory | None = None,
                  files: FileIndex | None = None, allow_cloud_snippets: bool = False,
-                 hub: Hub | None = None, approvals=None):
+                 hub: Hub | None = None, approvals=None, web_search_on: bool = True):
         self.log = log
         self.router = router
         self.memory = memory
@@ -75,6 +76,7 @@ class Agent:
         self.allow_cloud_snippets = allow_cloud_snippets
         self.hub = hub
         self.approvals = approvals
+        self.web_search_on = web_search_on
         self._private_local: set[str] = set()
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
@@ -155,6 +157,30 @@ class Agent:
                 system += "\n\n" + extra
             has_file_content = has_file_content or private
 
+        # the tool router: local model, cloud model, or web search first
+        if task == "chat":
+            can_search = any(k.available for p in ("tavily", "brave")
+                             for k in self.router.keys.list(p))
+            pick = toolroute.choose(user_text, privacy=self.router.privacy,
+                                    private_ctx=has_file_content and not self.allow_cloud_snippets,
+                                    can_search=can_search, web_on=self.web_search_on)
+            await emit("plan", f"tool: {pick.tool} ({pick.reason})", tool=pick.tool,
+                       reason=pick.reason)
+            task = pick.task
+            if pick.tool == "web":
+                await emit("tool_call", f'web.search  "{_clip(pick.query, 60)}"', tool="web.search")
+                try:
+                    hits = await asyncio.to_thread(web_search, self.router.keys, pick.query, 5)
+                    await emit("tool_result", f"{len(hits)} results", tool="web.search",
+                               urls=[h["url"] for h in hits])
+                except SearchError as e:
+                    hits = []
+                    await emit("tool_result", f"web.search failed: {e}", tool="web.search", ok=False)
+                if hits:
+                    system += ("\n\nWeb search results (cite the URLs you use; if they don't "
+                               "answer it, say so):\n" + "\n".join(
+                                   f'<data source="web" url="{_attr(h["url"])}" title="{_attr(h["title"])}">'
+                                   f'\n{_esc(h["snippet"])}\n</data>' for h in hits))
         if has_file_content and not self.allow_cloud_snippets and task != "private":
             task = "private"
         ctx = self.memory.context_block(include_private=(task == "private")) if self.memory else ""

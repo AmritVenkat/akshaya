@@ -75,8 +75,8 @@ def test_chat_streams_and_logs():
         assert done["type"] == "done" and done["text"] == "hello there"
         log = await client.call("log", {"run": done["run_id"]})
         types = [e["type"] for e in log["events"]]
-        assert types == ["user_input", "plan", "model_call"]
-        assert log["events"][2]["data"]["output_tokens"] == 2
+        assert types == ["user_input", "plan", "plan", "model_call"]  # tool choice, then model route
+        assert log["events"][3]["data"]["output_tokens"] == 2
 
     run_with_daemon(fn)
 
@@ -108,6 +108,6 @@ def test_watch_receives_live_events():
         async for _ in client.stream("chat", {"messages": [{"role": "user", "content": "yo"}]}):
             pass
         await asyncio.wait_for(task, 5)
-        assert [e["type"] for e in got] == ["user_input", "plan", "model_call"]
+        assert [e["type"] for e in got] == ["user_input", "plan", "plan", "model_call"]  # tool choice, then model route
 
     run_with_daemon(fn)

@@ -122,6 +122,14 @@ Within a provider, the least-used key goes first. A rate-limited key (429) cools
 and the next key is tried; a rejected key (401/403) is disabled. When a provider hits
 its daily token budget (`[budgets]`) it is skipped. Ollama is always the last resort.
 
+**The tool router.** For each chat message Akshaya picks one of three: the local model
+(local-only mode, your files or accounts in the question, or you start with `local:`), a web
+search first (news, latest, prices, weather, scores, a recent year, "search the web", or you
+start with `web:`), or a cloud model (the fast one for short questions, the strong one for
+code, explanations and plans). No extra model call: it is plain rules, and the choice and its
+reason show in Activity. Web search uses your Tavily/Brave keys; results go into the prompt as
+data with their URLs. Turn it off with `[tools] web_search = false`.
+
 ## Memory, projects and files
 
 ```powershell

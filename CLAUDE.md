@@ -4,7 +4,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 
 ## Layout
 - `akshaya/daemon.py` core service: TCP 127.0.0.1 + per-start token, JSON lines. CLI, robot, voice are thin clients (`akshaya/client.py`).
-- `akshaya/agent.py` agent loop; `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
+- `akshaya/agent.py` agent loop; `toolroute.py` per-message local / cloud / web choice (rules, emits a `plan` event); `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
 - `akshaya/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
 - `akshaya/keys.py` secrets only in OS keyring; SQLite holds labels/status.
 - `akshaya/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.

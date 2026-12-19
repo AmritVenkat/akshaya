@@ -48,6 +48,10 @@ def humanize(ev: dict) -> str:
     if t == "plan":
         if s.startswith("scout"):
             return "Planning a hackathon search"
+        if s.startswith("tool: "):
+            tool = s[6:].split(" ", 1)[0]
+            return {"web": "Going to search the web", "local": "Keeping this on your laptop",
+                    "api": "Picking a cloud model"}.get(tool, "Choosing a tool")
         m = re.search(r"route: (\S+)", s)
         if m:
             name = {"groq": "Groq", "groq-fast": "Groq", "gemini": "Gemini",
