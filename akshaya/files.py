@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -238,6 +239,37 @@ class FileIndex:
         norms = np.linalg.norm(m, axis=1, keepdims=True)
         norms[norms == 0] = 1
         self._matrix, self._ids = m / norms, [r[0] for r in rows]
+
+    _GENERIC = {"find", "where", "what", "which", "show", "open", "the", "and", "for", "from",
+                "about", "with", "file", "files", "folder", "folders", "doc", "docs", "document",
+                "documents", "pdf", "pdfs", "notes", "note", "is", "are", "did", "put", "a", "an",
+                "my", "me", "of", "in", "on", "to", "do", "i", "look", "up", "search", "all"}
+
+    def find_names(self, query: str, k: int = 8) -> list[str]:
+        """Indexed files whose NAME (or folder) matches the question: 'find my OS notes'
+        finds 'OS unit 3 notes.pdf'. Short words like OS must match a whole word."""
+        words = [w for w in re.split(r"[^a-z0-9]+", query.lower()) if w]
+        key = [w for w in words if w not in self._GENERIC]
+        soft = [w for w in words if w in ("notes", "note", "pdf", "slides", "assignment")]
+        if not key:
+            return []
+        with self._lock:
+            paths = [r[0] for r in self._db.execute("SELECT path FROM files").fetchall()]
+        scored = []
+        for p in paths:
+            pp = Path(p)
+            name_tok = set(re.split(r"[^a-z0-9]+", pp.stem.lower()))
+            dir_tok = set(re.split(r"[^a-z0-9]+", pp.parent.name.lower()))
+
+            def hit(w, toks):
+                return w in toks or (len(w) >= 4 and any(t.startswith(w) for t in toks))
+            s = sum(2 if hit(w, name_tok) else 1 if hit(w, dir_tok) else 0 for w in key)
+            if not s:
+                continue
+            s += sum(0.5 for w in soft if hit(w, name_tok) or pp.suffix.lower() == "." + w)
+            scored.append((s, p))
+        scored.sort(key=lambda x: -x[0])
+        return [p for _, p in scored[:k]]
 
     def search(self, query: str, k: int = 5) -> list[dict]:
         scores: dict[int, float] = {}

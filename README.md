@@ -146,6 +146,16 @@ Akshaya reads only the `[files] roots` folders and always skips `.ssh`, `.env`, 
 certificates, password stores, browser profiles, `AppData`, `node_modules` and `.git`.
 Text is redacted before it is stored.
 
+**Finding and tidying files.** "find my OS notes" matches file names as well as contents,
+so `OS unit 3 notes.pdf` turns up even if the PDF has no text. "organize my Downloads" (or
+Desktop, Documents, Pictures…) shows a preview of every move: loose files go into PDFs,
+Images, Documents, Spreadsheets, Slides, Archives, Installers, Code, Audio, Video, Fonts or
+Other. Nothing moves until you say Yes on the card (window, `akshaya inbox` or phone). Only
+the top level of a folder inside your home is touched; files still downloading (changed in
+the last 2 minutes), shortcuts and secret-looking files are left alone; a file that changed
+after the preview is skipped; nothing is overwritten. Each run writes an undo log to
+`.akshaya\undo\`, and "undo the last organize" makes a card that puts everything back.
+
 ## Connectors
 
 ```powershell

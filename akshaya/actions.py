@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from akshaya import organize
 from akshaya.connectors import google as gg
 
 Emit = Callable[..., Awaitable[None]]
@@ -43,6 +44,18 @@ def plan(card: dict) -> list[str]:
         return [f"Calendar event \"{p['summary']}\" at {p['start']}"]
     if kind == "draft":
         return [f"Gmail draft to {p['to']}: \"{p['subject']}\" (saved as draft, not sent)"]
+    if kind == "organize":
+        steps = [organize.describe(p)]
+        steps += [f"{m['from']}  →  {m['to'].split('/')[0]}/" for m in p["moves"][:8]]
+        if len(p["moves"]) > 8:
+            steps.append(f"…and {len(p['moves']) - 8} more")
+        if p.get("skipped"):
+            steps.append(f"Leaves {p['skipped']} file(s) alone (still downloading, shortcuts or secrets)")
+        steps.append("Nothing is overwritten. Say \"undo the last organize\" to put them back.")
+        return steps
+    if kind == "undo_organize":
+        return [f"Move {p.get('count', '?')} file(s) back to where they were in "
+                f"{Path(p.get('folder', '')).name}"]
     return [f"unknown card kind {kind}"]
 
 
@@ -101,6 +114,21 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
                    p.get("description", ""))
     elif kind == "draft":
         await step("gmail.draft", gg.create_draft, p["to"], p["subject"], p["body"])
+    elif kind == "organize":
+        res = await step("files.move", organize.apply, p)
+        if res:
+            done[-1] = (f"moved {res['moved']} file(s) in {Path(p['folder']).name}"
+                        + (f", left {len(res['skipped'])} that changed since the preview"
+                           if res["skipped"] else ""))
+            await emit("file_write", f"organize: moved {res['moved']} file(s)",
+                       path=p["folder"], undo=res["undo"])
+    elif kind == "undo_organize":
+        res = await step("files.move", organize.undo, p["log"])
+        if res:
+            done[-1] = f"moved {res['moved_back']} file(s) back" + (
+                f", {len(res['skipped'])} could not go back" if res["skipped"] else "")
+            await emit("file_write", f"organize undo: moved {res['moved_back']} file(s) back",
+                       path=p.get("folder", ""))
     else:
         failed.append(f"unknown kind {kind}")
 
