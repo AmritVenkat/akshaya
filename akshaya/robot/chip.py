@@ -15,8 +15,8 @@ INK = QColor(12, 18, 40, 244)
 LINE = QColor(255, 255, 255, 22)
 TEXT = QColor("#E6EAF7")
 MUTED = QColor("#8E98B8")
-# storm palette: lightning cyan, volt blue, gold (names kept so callers need no change)
-MINT, SKY, VIOLET = QColor("#7FE7FF"), QColor("#9DB4FF"), QColor("#B49CFF")
+# spider palette: crimson, silk, violet, gold (names kept so callers need no change)
+MINT, SKY, VIOLET = QColor("#FF5A78"), QColor("#F4F6FF"), QColor("#B38CFF")
 AMBER, CORAL = QColor("#FFC94D"), QColor("#FF8A7A")
 ICON_FONT = "Segoe Fluent Icons"
 UI_FONT = "Segoe UI Variable Text"

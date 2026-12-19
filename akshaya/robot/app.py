@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSyste
 from akshaya import client, config
 from akshaya.robot.chip import MenuItem, StatusChip, humanize
 from akshaya.robot.radial import RadialMenu
-from akshaya.robot.face import CYAN, FaceState, bolt_path, draw_bolt, reduced_motion_enabled
+from akshaya.robot.face import FaceState, draw_web, reduced_motion_enabled, web_splat
 
 W, H = 140, 140
 TRANSIENT = {"happy": 2.5, "worried": 4.0}
@@ -179,14 +179,14 @@ class Bubble(QWidget):
         self.hide()
 
 
-# ---- lightning across the screen -------------------------------------------------
+# ---- a web shot across the screen -------------------------------------------------
 
 class StrikeOverlay(QWidget):
-    """A click-through, full-screen layer that draws one lightning bolt from the top of the
-    screen down to Akshaya when a task finishes. Lives ~0.55 s. The screen tint stays faint
-    and it flashes at most twice, well under the three-flashes-a-second safety limit."""
+    """A click-through, full-screen layer: when a task finishes Akshaya shoots a line of web
+    from its raised leg up to the top of the screen, where it sticks with a splat, then the
+    line slackens and fades. Lives ~0.9 s. No flashing at all."""
 
-    LIFE = 0.55
+    LIFE = 0.9
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
@@ -218,22 +218,22 @@ class StrikeOverlay(QWidget):
 
     def paintEvent(self, e):
         since = time.perf_counter() - self.start
-        if since < 0.07:
-            a = 1.0
-        elif since < 0.12:
-            a = 0.1
-        elif since < 0.3:
-            a = 0.9
-        else:
-            a = max(0.0, 0.9 * (1 - (since - 0.3) / (self.LIFE - 0.3)))
+        rnd = random.Random(self.seed)
+        start = QPointF(self.target)
+        # aim up and toward the middle of the screen (the robot usually sits in a corner)
+        toward = -1 if start.x() > self.width() / 2 else 1
+        end = QPointF(start.x() + toward * rnd.uniform(0.12, 0.3) * self.width(),
+                      rnd.uniform(0.04, 0.12) * self.height())
+        grow = min(1.0, since / 0.16)            # the shot flies out fast (ease-out)
+        grow = 1 - (1 - grow) ** 3
+        fade = 1.0 if since < 0.55 else max(0.0, 1 - (since - 0.55) / (self.LIFE - 0.55))
+        slack = 0.0 if since < 0.4 else min(1.0, (since - 0.4) / 0.4)
+        tip = QPointF(start.x() + (end.x() - start.x()) * grow, start.y() + (end.y() - start.y()) * grow)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        if since < 0.3 and a > 0.5:
-            p.fillRect(self.rect(), QColor(200, 240, 255, 14))
-        rnd = random.Random(self.seed)
-        top = QPointF(self.target.x() + rnd.uniform(-0.18, 0.18) * self.width(), -10)
-        seed = self.seed + (int(since / 0.05) % 2 if since < 0.3 else 0)
-        draw_bolt(p, bolt_path(top, QPointF(self.target), seed, 32, 70, branch=True), a, 3.0, CYAN)
+        draw_web(p, start, tip, fade, sag=40 * slack, width=2.4)
+        if grow >= 1.0:
+            web_splat(p, end, 26 + 6 * min(1.0, (since - 0.16) / 0.1), fade, self.seed)
 
 
 # ---- helpers ----------------------------------------------------------------------
@@ -321,17 +321,17 @@ class Robot(QWidget):
         return {**self.state, "offline": not self.online}
 
     def _strike(self) -> None:
-        """A run of work ended: lightning hits Akshaya (and the screen, if allowed)."""
+        """A run of work ended: Akshaya shoots web (and across the screen, if allowed)."""
         self.face.strike()
         if self.face.reduced_motion or not self.lightning or not self.isVisible():
             return
         if self.overlay is None:
             self.overlay = StrikeOverlay()
-        # land on the hammer head: face coordinates are 120x128, scaled and centred in W x H
+        # start at the raised front leg: face coordinates are 120x128, scaled and centred
         s = min(W / 120.0, H / 128.0)
         head = self.face._hammer_head(60.0, 64.0)
         x = (W - 120 * s) / 2 + head.x() * s
-        y = (H - 128 * s) / 2 + (head.y() - 20) * s   # where the hammer is once lifted
+        y = (H - 128 * s) / 2 + (head.y() - 30) * s   # where the leg is once raised
         self.overlay.fire(self.mapToGlobal(QPoint(int(x), int(y))))
 
     def enterEvent(self, e):
@@ -670,6 +670,6 @@ def main(with_voice: bool = True) -> int:
     r = Robot(with_voice=with_voice)
     app.aboutToQuit.connect(r.shutdown)
     r.show()
-    r.say("⚡ Storm's ready. Click me for the menu, drag me anywhere.", 5)
-    QTimer.singleShot(700, r._strike)   # the opening: lightning lands on Akshaya's hammer
+    r.say("🕸 Web's ready. Click me for the menu, drag me anywhere.", 5)
+    QTimer.singleShot(700, r._strike)   # the opening: a web shot
     return app.exec()

@@ -1,8 +1,8 @@
 """The robot's menu: a HUD ring of buttons that fans out around Akshaya (no dropdown list).
 
 Main actions sit on an outer arc, quick toggles on a short inner arc, both facing the
-middle of the screen so they never fall off an edge. A slowly turning ring of runes and
-tick marks sits behind them. Buttons fly out from Akshaya one after another (30 ms apart,
+middle of the screen so they never fall off an edge. A slowly turning web and
+tick marks sit behind them. Buttons fly out from Akshaya one after another (30 ms apart,
 a short overshoot), the hovered one grows and its name shows in the readout above the
 ring. Arrow keys / Tab move, Enter runs, Esc or a click outside closes. With Windows
 animations off, it appears at once and nothing turns.
@@ -14,17 +14,16 @@ import math
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QWidget
 
 from akshaya.robot.chip import ICON_FONT, MenuItem
 
-CYAN = QColor("#5FE1FF")
-ICE = QColor("#DDF8FF")
+CYAN = QColor("#FF4D6A")   # crimson (name kept)
+ICE = QColor("#F4F6FF")
 GOLD = QColor("#FFC94D")
 INK = QColor(3, 8, 14, 235)
 HUD = "Bahnschrift"
-RUNES = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ"
 
 SIZE = 580
 R_OUT, R_IN, BTN = 166, 100, 20
@@ -59,7 +58,6 @@ class RadialMenu(QWidget):
         self.f_label.setLetterSpacing(QFont.AbsoluteSpacing, 2.0)
         self.f_status = QFont(HUD, 9)
         self.f_status.setLetterSpacing(QFont.AbsoluteSpacing, 1.2)
-        self.f_rune = QFont("Segoe UI Historic", 8)
         self.f_badge = QFont(HUD, 8)
         self.f_badge.setWeight(QFont.Bold)
         self._tick = QTimer(self, interval=16, timeout=self.update)
@@ -128,10 +126,10 @@ class RadialMenu(QWidget):
         p.translate(c)
         p.rotate(spin)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(95, 225, 255, 70), 1))
+        p.setPen(QPen(QColor(255, 77, 106, 70), 1))
         p.drawArc(QRectF(-R_OUT - 30, -R_OUT - 30, 2 * (R_OUT + 30), 2 * (R_OUT + 30)),
                   0, int(360 * 16 * ring))
-        p.setPen(QPen(QColor(95, 225, 255, 110), 1))
+        p.setPen(QPen(QColor(255, 77, 106, 110), 1))
         for k in range(0, 120, 2):
             a = math.radians(k * 3)
             r0, r1 = R_OUT + 30, R_OUT + (36 if k % 10 == 0 else 33)
@@ -140,31 +138,33 @@ class RadialMenu(QWidget):
         p.setPen(QPen(QColor(255, 201, 77, 150), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(QRectF(-R_OUT - 22, -R_OUT - 22, 2 * (R_OUT + 22), 2 * (R_OUT + 22)),
                   int(30 * 16), int(50 * 16 * ring))
-        p.setPen(QPen(QColor(95, 225, 255, 190), 2.2, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QColor(255, 77, 106, 190), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(QRectF(-R_OUT - 22, -R_OUT - 22, 2 * (R_OUT + 22), 2 * (R_OUT + 22)),
                   int(210 * 16), int(80 * 16 * ring))
         p.restore()
 
+        # a web spun round Akshaya: spokes out to the buttons and a spiral between them
         p.save()
         p.translate(c)
-        p.rotate(-spin * 0.6)
-        p.setFont(self.f_rune)
-        p.setPen(QColor(139, 235, 255, int(120 * ring)))
-        rr = 70
-        for k, ch in enumerate(RUNES):
-            a = 2 * math.pi * k / len(RUNES)
-            p.save()
-            p.translate(rr * math.cos(a), rr * math.sin(a))
-            p.rotate(math.degrees(a) + 90)
-            p.drawText(QRectF(-6, -7, 12, 14), Qt.AlignCenter, ch)
-            p.restore()
+        p.rotate(-spin * 0.4)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(244, 246, 255, int(70 * ring)), 0.8))
+        n = 16
+        spokes = [(math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)) for k in range(n)]
+        for x, y in spokes:
+            p.drawLine(QPointF(66 * x, 66 * y), QPointF((R_OUT + 30) * x * ring, (R_OUT + 30) * y * ring))
+        for k, r in enumerate((78, 96, 118, 140, 164, 188)):
+            r *= ring
+            poly = [QPointF(r * x * (0.95 if j % 2 else 1), r * y * (0.95 if j % 2 else 1))
+                    for j, (x, y) in enumerate(spokes)]
+            p.drawPolyline(QPolygonF(poly + poly[:1]))
         p.restore()
 
         # links from Akshaya to each button
         for i, pt in enumerate(self.pos_):
             t = _back(self._progress(i))
             q = QPointF(c.x() + (pt.x() - c.x()) * t, c.y() + (pt.y() - c.y()) * t)
-            col = QColor(95, 225, 255, 90 if i == self.hover else 28)
+            col = QColor(255, 77, 106, 90 if i == self.hover else 28)
             p.setPen(QPen(col, 1, Qt.DashLine if i != self.hover else Qt.SolidLine))
             d = math.hypot(q.x() - c.x(), q.y() - c.y()) or 1
             p.drawLine(QPointF(c.x() + (q.x() - c.x()) / d * 62, c.y() + (q.y() - c.y()) / d * 62),
@@ -220,7 +220,7 @@ class RadialMenu(QWidget):
         box = QRectF(anchor.x() - w / 2, anchor.y() - 20, w, 40 if sub else 26)
         path = QPainterPath()
         path.addRoundedRect(box, 4, 4)
-        p.setPen(QPen(QColor(95, 225, 255, 120), 1))
+        p.setPen(QPen(QColor(255, 77, 106, 120), 1))
         p.setBrush(INK)
         p.drawPath(path)
         p.setFont(self.f_label)

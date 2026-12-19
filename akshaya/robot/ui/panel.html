@@ -9,47 +9,48 @@
 </head>
 <body>
 
-<!-- the opening: thunder, a bolt, the hammer lands, runes, title -->
+<!-- the opening: a spider drops on its thread, shoots web to the edges, a web spins, title -->
 <div id="intro" aria-hidden="true">
   <canvas id="introSparks"></canvas>
   <svg id="introBolt"></svg>
-  <div class="intro-flash"></div>
   <div class="intro-stage">
     <div class="shock"></div><div class="shock two"></div>
-    <svg class="runes" viewBox="-110 -110 220 220">
-      <defs><path id="runePath" d="M0,-90 a90,90 0 1,1 -0.1,0"/></defs>
-      <circle class="ring a" r="100"/>
-      <circle class="ring b" r="80"/>
-      <text><textPath href="#runePath">ᚠᚢᚦᚨᚱᚲᚷᚹ ᚺᚾᛁᛃᛇᛈᛉᛊ ᛏᛒᛖᛗᛚᛜᛞᛟ ᚠᚢᚦᚨᚱᚲᚷᚹ ᚺᚾᛁᛃᛇᛈᛉᛊ</textPath></text>
+    <svg class="runes" viewBox="-160 -160 320 320">
+      <g class="spokes"></g>
+      <g class="spiral"></g>
     </svg>
-    <svg class="hammer" viewBox="-60 -90 120 180" aria-hidden="true">
+    <svg class="spider" viewBox="-80 -90 160 170" aria-hidden="true">
       <defs>
-        <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#F2F6FA"/><stop offset=".45" stop-color="#A9B5C4"/><stop offset="1" stop-color="#46505F"/>
+        <radialGradient id="abd" cx=".38" cy=".3" r=".8">
+          <stop offset="0" stop-color="#FF7088"/><stop offset=".55" stop-color="#C81A3A"/><stop offset="1" stop-color="#4A0614"/>
+        </radialGradient>
+        <linearGradient id="carapace" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#565A70"/><stop offset=".5" stop-color="#20222E"/><stop offset="1" stop-color="#0A0A10"/>
         </linearGradient>
-        <linearGradient id="steelSide" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#3A434F"/><stop offset="1" stop-color="#7D8898"/>
-        </linearGradient>
-        <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#FFE7A3"/><stop offset="1" stop-color="#B8862A"/>
-        </linearGradient>
-        <pattern id="wrap" width="12" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
-          <rect width="12" height="7" fill="#4A2E1A"/><rect width="12" height="2" fill="#2C1A0E"/>
-        </pattern>
+        <radialGradient id="lens" cx=".45" cy=".4" r=".7">
+          <stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#FF4D6A"/><stop offset="1" stop-color="#3A0610"/>
+        </radialGradient>
       </defs>
-      <rect x="-54" y="-74" width="10" height="40" rx="3" fill="url(#steelSide)"/>
-      <rect x="44" y="-74" width="10" height="40" rx="3" fill="url(#steelSide)"/>
-      <rect x="-46" y="-82" width="92" height="56" rx="7" fill="url(#steel)" stroke="#2A323D" stroke-width="2"/>
-      <rect x="-38" y="-74" width="76" height="40" rx="4" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
-      <text class="hammer-runes" x="0" y="-47" text-anchor="middle">ᚦᚢᚾᛞᚱ</text>
-      <rect x="-11" y="-28" width="22" height="9" rx="2" fill="url(#gold)"/>
-      <rect x="-7" y="-20" width="14" height="78" rx="3" fill="url(#wrap)" stroke="#20130A" stroke-width="1"/>
-      <rect x="-11" y="56" width="22" height="10" rx="3" fill="url(#gold)"/>
-      <circle cx="0" cy="61" r="2.5" fill="#7FE7FF"/>
+      <line class="silk" x1="0" y1="-2000" x2="0" y2="-34"/>
+      <g class="legs">
+        <path d="M-14,-12 L-38,-36 L-60,-14 M-15,-6 L-46,-22 L-66,14 M-15,0 L-44,-8 L-62,38 M-13,6 L-36,6 L-48,52"/>
+        <path d="M14,-12 L38,-36 L60,-14 M15,-6 L46,-22 L66,14 M15,0 L44,-8 L62,38 M13,6 L36,6 L48,52"/>
+      </g>
+      <ellipse cx="0" cy="24" rx="26" ry="23" fill="url(#abd)" stroke="#14040A" stroke-width="1.5"/>
+      <g class="etch" fill="none" stroke="rgba(255,255,255,.3)" stroke-width=".9">
+        <path d="M0,22 L0,0 M0,22 L18,10 M0,22 L22,26 M0,22 L14,40 M0,22 L-14,40 M0,22 L-22,26 M0,22 L-18,10"/>
+        <ellipse cx="0" cy="22" rx="7" ry="6"/><ellipse cx="0" cy="22" rx="14" ry="12"/>
+      </g>
+      <rect x="-30" y="-36" width="60" height="44" rx="21" fill="url(#carapace)" stroke="#FF4D6A" stroke-width="1.6"/>
+      <circle cx="-17" cy="-28" r="2" fill="#FF4D6A"/><circle cx="-7" cy="-31" r="2.4" fill="#FF4D6A"/>
+      <circle cx="7" cy="-31" r="2.4" fill="#FF4D6A"/><circle cx="17" cy="-28" r="2" fill="#FF4D6A"/>
+      <ellipse class="eye" cx="-12" cy="-14" rx="7" ry="8" fill="url(#lens)" stroke="#05050A" stroke-width="1.6"/>
+      <ellipse class="eye" cx="12" cy="-14" rx="7" ry="8" fill="url(#lens)" stroke="#05050A" stroke-width="1.6"/>
+      <path d="M-4,6 L-9,6 L-6,13 Z M4,6 L9,6 L6,13 Z" fill="#C81A3A"/>
     </svg>
   </div>
   <h1 class="intro-title" aria-label="Akshaya"><span>A</span><span>K</span><span>S</span><span>H</span><span>A</span><span>Y</span><span>A</span></h1>
-  <p class="intro-sub">Storm's ready.</p>
+  <p class="intro-sub">Web's ready.</p>
   <button class="intro-skip" id="introSkip">Skip</button>
 </div>
 

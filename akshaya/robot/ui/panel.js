@@ -127,44 +127,41 @@ function onWork(ev) {
 }
 function busy() { return Date.now() - live.last < 4000; }
 
-// ---- storm effects ---------------------------------------------------------------
+// ---- web effects -----------------------------------------------------------------
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-function boltPoints(x0, y0, x1, y1, segs, jitter) {
-  // midpoint displacement: each split nudges the middle sideways, less each level
-  let pts = [[x0, y0], [x1, y1]];
-  let off = jitter;
-  while (pts.length - 1 < segs) {
-    const out = [pts[0]];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
-      const dx = bx - ax, dy = by - ay, ln = Math.hypot(dx, dy) || 1;
-      const d = (Math.random() * 2 - 1) * off;
-      out.push([(ax + bx) / 2 - dy / ln * d, (ay + by) / 2 + dx / ln * d], [bx, by]);
-    }
-    pts = out;
-    off *= 0.55;
-  }
-  return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-}
-
 function strike() {
+  // a run of work finished: a strand of web shoots from the top of the window onto the
+  // reactor (or the brand orb) and sticks with a small splat
   if (reduced.matches || document.hidden) return;
   const box = $("#strike");
   const onCore = $("#view-core").classList.contains("on");
   const orb = $("#orb").getBoundingClientRect();
   const [x1, y1] = onCore ? Core.center() : [orb.left + orb.width / 2, orb.top + 4];
-  if (onCore) setTimeout(() => Core.flash(), 60);
-  const x0 = x1 + 120 + Math.random() * innerWidth * 0.4;
-  const pts = boltPoints(x0, -10, x1, y1, 32, 60);
+  if (onCore) setTimeout(() => Core.flash(), 200);
+  const x0 = x1 + 120 + Math.random() * innerWidth * 0.35;
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   for (const cls of ["glow", "core"]) {
-    const pl = document.createElementNS(ns, "polyline");
-    pl.setAttribute("points", pts);
-    pl.setAttribute("class", cls);
-    svg.append(pl);
+    const ln = document.createElementNS(ns, "line");
+    ln.setAttribute("x1", x0); ln.setAttribute("y1", -10); ln.setAttribute("x2", x1); ln.setAttribute("y2", y1);
+    ln.setAttribute("class", cls);
+    svg.append(ln);
   }
+  const g = document.createElementNS(ns, "g");
+  g.setAttribute("class", "splat");
+  g.setAttribute("transform", `translate(${x1},${y1})`);
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2, r = 16 + Math.random() * 6;
+    const ln = document.createElementNS(ns, "line");
+    ln.setAttribute("x1", 0); ln.setAttribute("y1", 0);
+    ln.setAttribute("x2", (Math.cos(a) * r).toFixed(1)); ln.setAttribute("y2", (Math.sin(a) * r).toFixed(1));
+    g.append(ln);
+  }
+  const ring = document.createElementNS(ns, "circle");
+  ring.setAttribute("r", 9);
+  g.append(ring);
+  svg.append(g);
   box.replaceChildren(svg);
   box.classList.remove("on");
   void box.offsetWidth;            // restart the animation
@@ -206,7 +203,7 @@ function renderLive() {
   const cw = $("#coreWord");
   cw.textContent = WORD[m];
   cw.className = "core-word" + (m === "needs" ? " gold" : m === "off" ? " off" : "");
-  let line = "Storm's ready.";
+  let line = "Web's ready.";
   if (st.offline) line = "The daemon isn't running. Start it from the robot's menu.";
   else if (b) line = live.text;
   else if (st.timer) line = "Focus · " + fmtLeft(st.timer.ends) + " left";

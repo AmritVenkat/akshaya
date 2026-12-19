@@ -44,12 +44,13 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QLinearGradi
 
 MOODS = ("idle", "listening", "thinking", "working", "needs_you", "happy", "worried", "asleep")
 
-CYAN, BOLT, VOLT, GOLD, GOLD_DEEP = "#7FE7FF", "#EAF9FF", "#9DB4FF", "#FFC94D", "#C8922A"
+CYAN, BOLT, VOLT, GOLD, GOLD_DEEP = "#7FE7FF", "#FFFFFF", "#B38CFF", "#FFC94D", "#C8922A"
+CRIMSON, SILK = "#FF3D5E", "#F4F6FF"
 # kept for callers that imported the old palette names
 MINT, SKY, VIOLET = CYAN, "#6AA8FF", VOLT
 GLOW = {
-    "idle": CYAN, "listening": "#B4F3FF", "thinking": VOLT, "working": CYAN,
-    "needs_you": GOLD, "happy": BOLT, "worried": "#FF8A7A", "asleep": "#5B6683",
+    "idle": "#FF4D6A", "listening": "#FF9BAE", "thinking": VOLT, "working": "#FF4D6A",
+    "needs_you": GOLD, "happy": "#FFFFFF", "worried": "#FF9A3D", "asleep": "#5B6683",
 }
 
 # target pose per mood: eye openness, eye width, look x, look y, tilt (deg, worried)
@@ -139,6 +140,50 @@ def draw_bolt(p: QPainter, paths, alpha: float, core: float = 1.6, glow_col=CYAN
             p.drawPolyline(poly)
         p.setPen(QPen(_alpha(BOLT, alpha), core * w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPolyline(poly)
+
+
+def draw_web(p: QPainter, a: QPointF, b: QPointF, alpha: float, sag: float = 0.0,
+             width: float = 1.4) -> None:
+    """A strand of web from a to b: a soft glow under a bright silk line, two thin side
+    threads twisted round it."""
+    if alpha <= 0:
+        return
+    mid = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2 + sag)
+    path = QPainterPath(a)
+    path.quadTo(mid, b)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(_alpha(CRIMSON, 0.25 * alpha), width * 4, Qt.SolidLine, Qt.RoundCap))
+    p.drawPath(path)
+    p.setPen(QPen(_alpha(SILK, alpha), width, Qt.SolidLine, Qt.RoundCap))
+    p.drawPath(path)
+    dx, dy = b.x() - a.x(), b.y() - a.y()
+    n = math.hypot(dx, dy) or 1.0
+    ox, oy = -dy / n * width * 1.2, dx / n * width * 1.2
+    for sgn in (-1, 1):
+        side = QPainterPath(a)
+        side.quadTo(QPointF(mid.x() + sgn * ox, mid.y() + sgn * oy), b)
+        p.setPen(QPen(_alpha(SILK, 0.45 * alpha), width * 0.4))
+        p.drawPath(side)
+
+
+def web_splat(p: QPainter, c: QPointF, r: float, alpha: float, seed: int) -> None:
+    """Where a web shot sticks: a small star of strands with a ring of silk round it."""
+    if alpha <= 0:
+        return
+    rnd = random.Random(seed)
+    pts = []
+    for k in range(9):
+        ang = 2 * math.pi * k / 9 + rnd.uniform(-0.15, 0.15)
+        rr = r * rnd.uniform(0.75, 1.15)
+        pts.append(QPointF(c.x() + rr * math.cos(ang), c.y() + rr * math.sin(ang)))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(_alpha(SILK, alpha), 0.9, Qt.SolidLine, Qt.RoundCap))
+    for q in pts:
+        p.drawLine(c, q)
+    for f in (0.45, 0.8):
+        ring = QPolygonF([QPointF(c.x() + (q.x() - c.x()) * f, c.y() + (q.y() - c.y()) * f)
+                          for q in pts + pts[:1]])
+        p.drawPolyline(ring)
 
 
 @dataclass
@@ -313,15 +358,18 @@ class FaceState:
 
         busy = max(0.0, min(1.0, sp["busy"].value))
         orb = max(0.0, min(1.0, sp["orb"].value))
+        rest = max(0.0, min(1.0, sp["hrest"].value))
+
+        self._web_back(p, cx, cy, busy)
+        if rest > 0.01 or orb > 0.01:
+            self._thread(p, cx, cy, max(rest, orb * 0.7))
         if busy > 0.01:
             self._storm_ring(p, cx, cy, busy, flick, back=True)
         if orb > 0.01:
             self._orb(p, cx, cy, orb, back=True)
 
-        self._cape(p, cx, cy, busy, since_strike)
+        self._legs(p, cx, cy, busy, rest)
         self._body(p, cx, cy, flick)
-        self._wings(p, cx, cy)
-        self._hammer(p, cx, cy, busy, flick, since_strike)
 
         if busy > 0.01:
             self._storm_ring(p, cx, cy, busy, flick, back=False)
@@ -338,7 +386,7 @@ class FaceState:
         if self.privacy:  # gold dot = local-only mode
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(GOLD))
-            p.drawEllipse(QPointF(cx, cy + 27), 2.6, 2.6)
+            p.drawEllipse(QPointF(cx, cy + 34), 2.6, 2.6)
         if self.mood == "asleep":
             self._zzz(p, cx, cy)
         p.restore()
@@ -352,406 +400,296 @@ class FaceState:
             self._pill(p, self.timer_text)
         p.restore()
 
-    # ---- parts ---------------------------------------------------------
-
-    # ---- the android ---------------------------------------------------------
+    # ---- the spider ------------------------------------------------------------
 
     def _trim(self, a: float = 1.0) -> QColor:
         """Edge light colour: follows the mood glow, dim when offline."""
         return QColor(70, 80, 100, int(120 * a)) if self.offline else _alpha(self.glow, a)
 
-    def _cape(self, p, cx, cy, busy, since_strike):
-        """Behind Akshaya: a turning halo of light segments and the hover-jet glow under him
-        (he floats; there is no cape any more, the name is kept for paint())."""
+    def _web_back(self, p, cx, cy, busy):
+        """An orb web behind Akshaya: spokes and a spiral of silk. Turns slowly while busy."""
         rm = self.reduced_motion
-        spin = 0.0 if rm else self.t * (40 + 220 * busy)
-        trim = self._trim(0.55)
+        turn = 0.0 if rm else self.t * 12 * busy
+        a = 0.10 if self.offline else 0.16 + 0.10 * busy
         p.save()
-        p.translate(cx, cy - 6)
+        p.translate(cx, cy - 4)
+        p.rotate(turn)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(self._trim(0.16), 1))
-        p.drawEllipse(QPointF(0, 0), 44, 44)
-        p.rotate(spin)
-        p.setPen(QPen(trim, 2.2, Qt.SolidLine, Qt.FlatCap))
-        for k in range(3):
-            p.drawArc(QRectF(-44, -44, 88, 88), int((k * 120) * 16), int(54 * 16))
-        p.setPen(QPen(self._trim(0.35), 1))
-        for k in range(24):
-            ang = math.radians(k * 15)
-            p.drawLine(QPointF(48 * math.cos(ang), 48 * math.sin(ang)),
-                       QPointF(51 * math.cos(ang), 51 * math.sin(ang)))
+        p.setPen(QPen(_alpha(SILK, a), 0.7))
+        n, R = 12, 56
+        spokes = [(math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)) for k in range(n)]
+        for x, y in spokes:
+            p.drawLine(QPointF(0, 0), QPointF(R * x, R * y))
+        for ring in range(1, 6):
+            r = R * ring / 5.6
+            poly = QPolygonF([QPointF(r * x * (0.94 if k % 2 else 1), r * y * (0.94 if k % 2 else 1))
+                              for k, (x, y) in enumerate(spokes + spokes[:1])])
+            p.drawPolyline(poly)
         p.restore()
 
-        # hover jets: two soft cones of light under the torso
-        if not self.offline:
-            flick = 1.0 if rm else 0.85 + 0.15 * math.sin(self.t * 31)
-            for side in (-1, 1):
-                top = QPointF(cx + side * 11, cy + 45)
-                g = QLinearGradient(top, QPointF(top.x(), top.y() + 14))
-                g.setColorAt(0, _alpha(self.glow, 0.75 * flick))
-                g.setColorAt(1, _alpha(self.glow, 0))
-                cone = QPolygonF([QPointF(top.x() - 3.5, top.y()), QPointF(top.x() + 3.5, top.y()),
-                                  QPointF(top.x() + 1.2, top.y() + 14 * flick),
-                                  QPointF(top.x() - 1.2, top.y() + 14 * flick)])
+    def _thread(self, p, cx, cy, a):
+        """A silk line from the top: he hangs from it while asleep and dangles on hover."""
+        p.setPen(QPen(_alpha(SILK, 0.75 * a), 1.0))
+        p.drawLine(QPointF(cx, -4), QPointF(cx, cy - 26))
+
+    def _legs(self, p, cx, cy, busy, rest):
+        """Eight jointed legs. Idle: a slow sway. Working: they tap in turn. Happy or
+        struck: the front pair lifts. Asleep: tucked in. Guarding: front legs up."""
+        rm = self.reduced_motion
+        sp = self.springs
+        lift = max(0.0, sp["wing"].value)            # happy / strike flare
+        guard = sp["guard"].value
+        raise_ = max(0.0, sp["hraise"].value)       # the shooting arm (front right)
+        dim = 0.55 if self.offline else 1.0
+        shell = QColor(int(58 * dim), int(62 * dim), int(80 * dim))
+        joint = QColor(int(200 * dim), int(40 * dim), int(62 * dim))
+        for side in (-1, 1):
+            for i in range(4):
+                hip = QPointF(cx + side * (12 + i * 1.5), cy - 6 + i * 6)
+                sway = 0.0 if rm else 2.2 * math.sin(self.t * 1.6 + i * 0.8 + side)
+                tap = 0.0
+                if self.mood == "working" and not rm and not self.offline:
+                    tap = 5 * max(0.0, math.sin(self.t * 14 + i * 1.6 + (side > 0) * 3.1))
+                up = 0.0
+                if i == 0:
+                    up = 14 * lift + 16 * guard + (22 * raise_ if side > 0 else 0)
+                elif i == 1:
+                    up = 6 * lift
+                tuck = rest
+                # (knee x, knee y, foot x, foot y) relative to the centre, right side
+                kx, ky, fx, fy = ((33, -31, 50, -12), (39, -20, 55, 16),
+                                  (37, -8, 51, 36), (30, 4, 40, 47))[i]
+                kx, fx = kx - 10 * tuck, fx - 24 * tuck
+                ky, fy = ky + 10 * tuck, fy - (20 if i < 2 else 8) * tuck
+                knee = QPointF(cx + side * kx, cy + ky - up * 0.6 + sway * 0.4)
+                foot = QPointF(cx + side * fx, cy + fy - up - tap + sway)
+                for wdt, col in ((5.2, QColor(6, 6, 12)), (3.4, shell)):
+                    p.setPen(QPen(col, wdt, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                    p.drawPolyline(QPolygonF([hip, knee, foot]))
+                # a crimson band on the shin
+                mid = QPointF(knee.x() + (foot.x() - knee.x()) * 0.35, knee.y() + (foot.y() - knee.y()) * 0.35)
+                p.setPen(QPen(joint, 3.4, Qt.SolidLine, Qt.FlatCap))
+                p.drawLine(knee, mid)
                 p.setPen(Qt.NoPen)
-                p.setBrush(QBrush(g))
-                p.drawPolygon(cone)
+                p.setBrush(joint)
+                p.drawEllipse(knee, 1.9, 1.9)
+                p.setBrush(self._trim(0.9))
+                p.drawEllipse(foot, 1.3, 1.3)
 
     def _body(self, p, cx, cy, flick):
         sp = self.springs
         sq = sp["squash"].value * 0.03
-        sx, sy = 1 + sq, 1 - sq
         dim = 0.55 if self.offline else 1.0
-        trim = self._trim(0.9)
-
-        def pt(x, y):
-            return QPointF(cx + x * sx, cy + y * sy)
-
-        # torso: armoured chest plate with shoulder pads
-        torso = QPolygonF([pt(-30, 27), pt(-12, 22), pt(12, 22), pt(30, 27), pt(24, 40),
-                           pt(10, 46), pt(-10, 46), pt(-24, 40)])
-        g = QLinearGradient(0, cy + 22, 0, cy + 46)
-        g.setColorAt(0, QColor(int(58 * dim), int(68 * dim), int(86 * dim)))
-        g.setColorAt(1, QColor(int(14 * dim), int(18 * dim), int(26 * dim)))
-        p.setBrush(QBrush(g))
-        p.setPen(QPen(self._trim(0.45), 1))
-        p.drawPolygon(torso)
-        p.setPen(QPen(self._trim(0.35), 0.8))
-        p.drawLine(pt(-12, 22), pt(-8, 44))
-        p.drawLine(pt(12, 22), pt(8, 44))
-        # chest core: breathes, races while busy, flares on a strike
         charge = sp["busy"].value
         flare = max(0.0, 1 - (self.t - self.flare_t) / 0.6) if self.t - self.flare_t < 0.6 else 0
-        beat = 0.0 if self.reduced_motion else 0.5 + 0.5 * math.sin(self.t * (2.2 + 7 * charge))
-        core = pt(0, 33)
-        r = 4.2 + 0.8 * beat + 2 * flare
-        if not self.offline:
-            halo = QRadialGradient(core, r * 3.2)
-            halo.setColorAt(0, _alpha(BOLT if flare > 0.3 else self.glow, 0.55 + 0.3 * beat))
-            halo.setColorAt(1, _alpha(self.glow, 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(halo))
-            p.drawEllipse(core, r * 3.2, r * 3.2)
-        tri = QPolygonF([QPointF(core.x(), core.y() - r), QPointF(core.x() + r * 0.95, core.y() + r * 0.6),
-                         QPointF(core.x() - r * 0.95, core.y() + r * 0.6)])
-        p.setBrush(QColor(BOLT) if flare > 0.3 else (QColor(60, 66, 80) if self.offline else self.glow))
-        p.setPen(QPen(QColor(10, 14, 20), 0.8))
-        p.drawPolygon(tri)
 
-        # neck
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(int(22 * dim), int(26 * dim), int(34 * dim)))
-        p.drawRect(QRectF(cx - 7 * sx, cy + 15 * sy, 14 * sx, 9 * sy))
-
-        # helmet: faceted, narrow chin, a crest ridge up the middle
-        head = QPolygonF([pt(0, -40), pt(13, -35), pt(25, -25), pt(29, -8), pt(27, 6),
-                          pt(17, 17), pt(0, 21), pt(-17, 17), pt(-27, 6), pt(-29, -8),
-                          pt(-25, -25), pt(-13, -35)])
-        g = QLinearGradient(cx - 20, cy - 40, cx + 24, cy + 20)
-        g.setColorAt(0, QColor(int(96 * dim), int(108 * dim), int(128 * dim)))
-        g.setColorAt(0.45, QColor(int(36 * dim), int(42 * dim), int(56 * dim)))
-        g.setColorAt(1, QColor(int(10 * dim), int(13 * dim), int(20 * dim)))
+        # abdomen: crimson shell with a silver web etched on it
+        ab = QPointF(cx, cy + 20)
+        abr = QRectF(ab.x() - 21 * (1 + sq), ab.y() - 18 * (1 - sq), 42 * (1 + sq), 36 * (1 - sq))
+        g = QRadialGradient(QPointF(ab.x() - 7, ab.y() - 8), 30)
+        g.setColorAt(0, QColor(int(255 * dim), int(92 * dim), int(112 * dim)))
+        g.setColorAt(0.55, QColor(int(196 * dim), int(26 * dim), int(52 * dim)))
+        g.setColorAt(1, QColor(int(70 * dim), int(8 * dim), int(22 * dim)))
         p.setBrush(QBrush(g))
-        p.setPen(QPen(trim, 1.2))
-        p.drawPolygon(head)
-        # facet seams and the crest
-        p.setPen(QPen(self._trim(0.32), 0.8))
-        for a_, b_ in (((0, -40), (0, -14)), ((-13, -35), (-20, -14)), ((13, -35), (20, -14)),
-                       ((-27, 6), (-14, 14)), ((27, 6), (14, 14))):
-            p.drawLine(pt(*a_), pt(*b_))
-        sheen = QPolygonF([pt(-13, -35), pt(0, -40), pt(-4, -18), pt(-20, -15)])
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 26))
-        p.drawPolygon(sheen)
-
-        # crest gem (strike target, keep at cy - 24.5)
-        gem_c = QPointF(cx, cy - 24.5)
-        pulse = 0.0 if self.reduced_motion else 0.3 * math.sin(self.t * 6) * charge
-        gr = 2.8 + 1.0 * charge + pulse + 2 * flare
+        p.setPen(QPen(QColor(20, 4, 10), 1))
+        p.drawEllipse(abr)
+        p.save()
+        clip = QPainterPath()
+        clip.addEllipse(abr)
+        p.setClipPath(clip)
+        p.setPen(QPen(QColor(255, 255, 255, 60 if not self.offline else 25), 0.7))
+        p.setBrush(Qt.NoBrush)
+        hub = QPointF(ab.x(), ab.y() - 2)
+        for k in range(8):
+            ang = math.pi * k / 4
+            p.drawLine(hub, QPointF(hub.x() + 30 * math.cos(ang), hub.y() + 30 * math.sin(ang)))
+        for r in (5, 10, 15):
+            p.drawEllipse(hub, r, r * 0.9)
+        p.restore()
+        # spinneret glow at the back: pulses while it spins web
+        beat = 0.0 if self.reduced_motion else 0.5 + 0.5 * math.sin(self.t * (2 + 8 * charge))
         if not self.offline:
-            halo = QRadialGradient(gem_c, gr * 3)
-            halo.setColorAt(0, _alpha(BOLT, 0.5 + 0.4 * flare))
-            halo.setColorAt(1, _alpha(self.glow, 0))
-            p.setBrush(QBrush(halo))
-            p.drawEllipse(gem_c, gr * 3, gr * 3)
-        diamond = QPolygonF([QPointF(gem_c.x(), gem_c.y() - gr * 1.3), QPointF(gem_c.x() + gr * 0.7, gem_c.y()),
-                             QPointF(gem_c.x(), gem_c.y() + gr * 1.3), QPointF(gem_c.x() - gr * 0.7, gem_c.y())])
-        p.setBrush(QColor(BOLT) if flare > 0.3 else (QColor(70, 80, 100) if self.offline else self.glow))
-        p.setPen(QPen(QColor(10, 14, 20), 0.7))
-        p.drawPolygon(diamond)
+            sg = QRadialGradient(QPointF(ab.x(), ab.y() + 15), 8)
+            sg.setColorAt(0, _alpha(self.glow, 0.35 + 0.4 * beat * max(charge, 0.3)))
+            sg.setColorAt(1, _alpha(self.glow, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(sg))
+            p.drawEllipse(QPointF(ab.x(), ab.y() + 15), 8, 8)
 
-        # visor: a black glass chevron band across the face, lit along its rim
-        visor = QPolygonF([pt(-26, -12), pt(-6, -8), pt(0, -5), pt(6, -8), pt(26, -12),
-                           pt(24, 4), pt(8, 9), pt(0, 11), pt(-8, 9), pt(-24, 4)])
-        vg = QLinearGradient(0, cy - 12, 0, cy + 11)
-        vg.setColorAt(0, QColor(2, 6, 12, 250))
-        vg.setColorAt(1, QColor(8, 16, 28, 250))
-        p.setBrush(QBrush(vg))
-        p.setPen(QPen(self._trim(0.6), 1))
-        p.drawPolygon(visor)
-        p.setPen(QPen(QColor(255, 255, 255, 30), 0.8))
-        p.drawLine(pt(-22, -9), pt(-8, -6))
-        self._eyes(p, cx, cy - 1, flick)
+        # head (cephalothorax): dark armour with a crimson rim
+        hd = QPointF(cx, cy - 6)
+        hr = QRectF(hd.x() - 25 * (1 + sq), hd.y() - 19 * (1 - sq), 50 * (1 + sq), 38 * (1 - sq))
+        g = QLinearGradient(hr.topLeft(), hr.bottomRight())
+        g.setColorAt(0, QColor(int(78 * dim), int(82 * dim), int(100 * dim)))
+        g.setColorAt(0.5, QColor(int(30 * dim), int(32 * dim), int(44 * dim)))
+        g.setColorAt(1, QColor(int(10 * dim), int(10 * dim), int(16 * dim)))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(self._trim(0.85), 1.3))
+        p.drawRoundedRect(hr, 19, 17)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 22))
+        p.drawEllipse(QRectF(hr.left() + 6, hr.top() + 3, hr.width() * 0.5, 9))
+        # a crimson crest line down the head
+        p.setPen(QPen(QColor(int(210 * dim), int(40 * dim), int(64 * dim)), 1.4, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(cx, hr.top() + 2), QPointF(cx, hr.top() + 9))
 
-    def _wings(self, p, cx, cy):
-        """Blade fins swept back from the helmet, chrome with lit edges (a nod to a winged
-        storm-god helm). They flare when happy or struck."""
-        flare = self.springs["wing"].value
-        idle = 0.0 if self.reduced_motion else 2.0 * math.sin(self.t * 1.7)
-        dim = self.offline
+        # four small pip eyes above the big ones (spiders have eight eyes)
+        pip = QColor(110, 120, 150) if self.offline else (QColor(BOLT) if flare > 0.3 else self.glow)
+        for x, y, r in ((-14, -18, 1.6), (-6, -21, 1.9), (6, -21, 1.9), (14, -18, 1.6)):
+            p.setBrush(_alpha(pip, 0.9))
+            p.drawEllipse(QPointF(cx + x, cy + y), r, r)
+        # fangs (chelicerae)
+        p.setBrush(QColor(int(200 * dim), int(36 * dim), int(60 * dim)))
         for side in (-1, 1):
-            p.save()
-            p.translate(cx + side * 26, cy - 20)
-            p.scale(side, 1)
-            p.rotate(-(18 + 26 * flare + idle))
-            for i, (ln, wd) in enumerate(((26, 5.5), (19, 4.5))):
-                y0 = i * 6
-                blade = QPolygonF([QPointF(0, y0), QPointF(ln * 0.55, y0 - wd),
-                                   QPointF(ln, y0 - wd - 3), QPointF(ln * 0.6, y0 + 1.5),
-                                   QPointF(0, y0 + 3)])
-                g = QLinearGradient(0, y0 - wd, 0, y0 + 3)
-                g.setColorAt(0, QColor("#E9F1FA") if not dim else QColor(110, 116, 126))
-                g.setColorAt(1, QColor("#56627A") if not dim else QColor(50, 54, 62))
-                p.setBrush(QBrush(g))
-                p.setPen(QPen(self._trim(0.7), 0.8))
-                p.drawPolygon(blade)
-            p.restore()
+            fang = QPolygonF([QPointF(cx + side * 3, cy + 10), QPointF(cx + side * 8, cy + 10),
+                              QPointF(cx + side * 5, cy + 16)])
+            p.drawPolygon(fang)
+
+        self._eyes(p, cx, cy - 6, flick)
 
     def _eyes(self, p, cx, cy, flick):
-        """Sharp slanted light slits behind the visor."""
+        """Two big lens eyes with a ring and a pupil of light; a glint twinkles at rest."""
         sp = self.springs
         open_ = max(0.0, sp["eye"].value * (1 - self.blink))
-        ew = 12.0 * sp["eye_w"].value
-        lx, ly = sp["look_x"].value * 5, sp["look_y"].value * 2.5
+        ew = 10.5 * sp["eye_w"].value
+        lx, ly = sp["look_x"].value * 3.5, sp["look_y"].value * 2.5
         flare = self.t - self.flare_t < 0.6
         col = (QColor(110, 120, 150) if self.offline
                else QColor(BOLT) if flare else QColor(self.glow))
         tilt = sp["tilt"].value
         guard = sp["guard"].value
-        sparking = self.t < self.spark_until
-        for side, ex in ((-1, cx - 11.5), (1, cx + 11.5)):
+        glint = self.t < self.spark_until
+        for side, ex in ((-1, cx - 10.5), (1, cx + 10.5)):
             p.save()
-            p.translate(ex + lx, cy + ly)
+            p.translate(ex, cy)
             p.rotate(-side * (tilt + 10 * guard))
-            if sparking:
-                start = QPointF(side * (ew / 2 + 1), -2)
-                end = QPointF(side * (ew / 2 + 9), -8 + (flick % 3) * 3)
-                draw_bolt(p, bolt_path(start, end, self.spark_seed + flick + side, 3, 2.5),
-                          1 - (self.spark_until - self.t) / 0.22 * 0.3, 0.9, col)
-            p.scale(side, 1)       # draw the right eye; the left is its mirror
             if self.mood == "happy":
-                p.setPen(QPen(col, 2.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setPen(QPen(col, 2.8, Qt.SolidLine, Qt.RoundCap))
                 p.setBrush(Qt.NoBrush)
-                p.drawPolyline(QPolygonF([QPointF(-5, 2.5), QPointF(0, -2.5), QPointF(5, 2.5)]))
+                path = QPainterPath(QPointF(-5, 2.5))
+                path.quadTo(QPointF(0, -4.5), QPointF(5, 2.5))
+                p.drawPath(path)
             elif open_ < 0.12:
                 p.setPen(QPen(col, 2.2, Qt.SolidLine, Qt.RoundCap))
-                p.drawLine(QPointF(-5, 1), QPointF(5, 0))
+                p.drawLine(QPointF(-5, 1), QPointF(5, 1))
             else:
-                h = 6.5 * open_
-                slit = QPolygonF([QPointF(-ew / 2, -h / 2 + 1.6), QPointF(ew / 2, -h / 2 - 1.4),
-                                  QPointF(ew / 2 - 2.2, h / 2), QPointF(-ew / 2 + 1, h / 2 + 0.6)])
-                p.setPen(QPen(_alpha(col, 0.35), 4.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                p.setBrush(_alpha(col, 0.35))
-                p.drawPolygon(slit)
+                h = 12 * open_
+                lens = QRectF(-ew / 2, -h / 2, ew, h)
+                p.setPen(QPen(QColor(6, 6, 10), 1.4))
+                p.setBrush(QColor(4, 6, 12))
+                p.drawEllipse(lens.adjusted(-1.5, -1.5, 1.5, 1.5))
+                g = QRadialGradient(QPointF(lx, ly), ew * 0.6)
+                g.setColorAt(0, QColor(BOLT) if not self.offline else col)
+                g.setColorAt(0.35, col)
+                g.setColorAt(1, _alpha(col, 0.15))
                 p.setPen(Qt.NoPen)
-                p.setBrush(col)
-                p.drawPolygon(slit)
-                p.setBrush(_alpha("#FFFFFF", 0.75))
-                p.drawRect(QRectF(-ew / 2 + 2, -h / 2 + 1.2, ew * 0.35, 1.0))
+                p.setBrush(QBrush(g))
+                p.drawEllipse(lens)
+                p.setBrush(_alpha("#FFFFFF", 0.85))
+                p.drawEllipse(QPointF(-ew * 0.2 + lx * 0.3, -h * 0.22), 1.4, 1.4 * open_)
+            if glint and side > 0:
+                k = 1 - abs((self.spark_until - self.t) / 0.22 * 2 - 1)
+                p.setPen(QPen(_alpha("#FFFFFF", k), 1.0, Qt.SolidLine, Qt.RoundCap))
+                c = QPointF(ew / 2 - 1, -5)
+                p.drawLine(QPointF(c.x() - 3.5 * k, c.y()), QPointF(c.x() + 3.5 * k, c.y()))
+                p.drawLine(QPointF(c.x(), c.y() - 3.5 * k), QPointF(c.x(), c.y() + 3.5 * k))
             p.restore()
 
     def _storm_ring(self, p, cx, cy, busy, flick, back: bool):
-        """A tilted ring round Akshaya. Back half behind the body, front half over it, so it
-        orbits. Working: fast with lightning racing along it. Thinking: slower, violet."""
-        rx, ry = 57.0, 17.0
+        """Busy: a ring of silk being spun round him (back half behind, front half over).
+        Working: fast, with a bead of light racing along it. Thinking: slower, violet."""
+        rx, ry = 56.0, 16.0
         working = self.mood == "working"
-        speed = 420 if working else 220
+        speed = 380 if working else 200
         ang = 35.0 if self.reduced_motion else (self.t * speed) % 360
-        head = CYAN if working else VOLT
+        head = QColor(self.glow)
         p.save()
-        p.translate(cx, cy + 8)
-        p.rotate(-12)
+        p.translate(cx, cy + 10)
+        p.rotate(-10)
         clip = QPainterPath()
         clip.addRect(QRectF(-80, -40, 160, 40) if back else QRectF(-80, 0, 160, 40))
         p.setClipPath(clip)
-        p.setPen(QPen(_alpha(head, 0.18 * busy), 1.2))
         p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(_alpha(SILK, 0.35 * busy), 1.0, Qt.DashLine))
         p.drawEllipse(QPointF(0, 0), rx, ry)
         cg = QConicalGradient(QPointF(0, 0), ang)
-        cg.setColorAt(0.0, _alpha(BOLT, busy))
-        cg.setColorAt(0.999, _alpha(BOLT, busy))
-        cg.setColorAt(0.9, _alpha(head, 0.85 * busy))
-        cg.setColorAt(0.75, _alpha(head, 0.35 * busy))
+        cg.setColorAt(0.0, _alpha(SILK, busy))
+        cg.setColorAt(0.999, _alpha(SILK, busy))
+        cg.setColorAt(0.85, _alpha(head, 0.8 * busy))
         cg.setColorAt(0.6, _alpha(head, 0))
         cg.setColorAt(0.5, QColor(0, 0, 0, 0))
-        p.setPen(QPen(QBrush(cg), 3.0, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QBrush(cg), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawEllipse(QPointF(0, 0), rx, ry)
-
         if not self.reduced_motion:
-            # lightning racing along the ring behind the head
-            rnd = random.Random(flick)
-            pts = []
-            for i in range(10):
-                a = math.radians(ang + i * 9)
-                j = rnd.uniform(-3.2, 3.2) * busy
-                pts.append(QPointF((rx + j) * math.cos(a), -(ry + j * 0.5) * math.sin(a)))
-            draw_bolt(p, [pts], 0.8 * busy, 1.0, head)
             a = math.radians(ang)
             hp = QPointF(rx * math.cos(a), -ry * math.sin(a))
+            p.setPen(QPen(_alpha(SILK, 0.6 * busy), 0.8))
+            p.drawLine(QPointF(0, -ry - 4), hp)        # the line he is spinning out
             p.setPen(Qt.NoPen)
             p.setBrush(_alpha(head, 0.35 * busy))
-            p.drawEllipse(hp, 7, 7)
-            p.setBrush(_alpha(BOLT, busy))
-            p.drawEllipse(hp, 2.8, 2.8)
+            p.drawEllipse(hp, 6, 6)
+            p.setBrush(_alpha(SILK, busy))
+            p.drawEllipse(hp, 2.4, 2.4)
         p.restore()
 
     def _charge(self, p, cx, cy, busy, flick):
-        """Thunder charge while thinking: streaks pulled into the body, arcs crackling."""
-        n = 12
+        """Thinking: silk strands are drawn in from all round and quiver."""
+        n = 10
         for i in range(n):
-            f = (self.t * 0.8 + i / n) % 1.0           # 0 far .. 1 arrived
-            ang = i * (2 * math.pi / n) + self.t * 0.4
-            r0, r1 = 62 * (1 - f) + 26, 62 * (1 - f) + 18
-            a = _alpha(VOLT if i % 2 else CYAN, busy * min(1.0, f * 2) * (1 - f) * 2.2)
-            p.setPen(QPen(a, 1.4, Qt.SolidLine, Qt.RoundCap))
-            p.drawLine(QPointF(cx + r0 * math.cos(ang), cy + r0 * math.sin(ang) * 0.85),
-                       QPointF(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang) * 0.85))
-        rnd = random.Random(flick * 31)
-        for _ in range(2):
-            if rnd.random() < 0.55:
-                ang = rnd.uniform(0, 2 * math.pi)
-                outer = QPointF(cx + 54 * math.cos(ang), cy + 8 + 16 * math.sin(ang))
-                inner = QPointF(cx + 34 * math.cos(ang), cy + 30 * math.sin(ang))
-                draw_bolt(p, bolt_path(outer, inner, rnd.randint(0, 1 << 20), 4, 4), 0.85 * busy,
-                           1.0, VOLT)
+            f = (self.t * 0.7 + i / n) % 1.0
+            ang = i * (2 * math.pi / n) + self.t * 0.3
+            r0, r1 = 62 * (1 - f) + 30, 62 * (1 - f) + 18
+            a = busy * min(1.0, f * 2) * (1 - f) * 2.0
+            path = QPainterPath(QPointF(cx + r0 * math.cos(ang), cy + r0 * math.sin(ang) * 0.85))
+            mid_r = (r0 + r1) / 2
+            wob = 2.5 * math.sin(self.t * 20 + i)
+            path.quadTo(QPointF(cx + mid_r * math.cos(ang) + wob, cy + mid_r * math.sin(ang) * 0.85 - wob),
+                        QPointF(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang) * 0.85))
+            p.setPen(QPen(_alpha(SILK if i % 2 else self.glow, a), 1.0, Qt.SolidLine, Qt.RoundCap))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
 
     def _orb(self, p, cx, cy, orb, back: bool):
-        """Hover: an energy orb spinning round him on a low orbit, with a short trail."""
-        rx, ry = 50.0, 12.0
-        for i in range(6):
-            a = self.t * 7.0 - i * 0.16
+        """Hover: a little ball of web orbits him."""
+        rx, ry = 48.0, 11.0
+        for i in range(5):
+            a = self.t * 6.0 - i * 0.18
             x, y = rx * math.cos(a), ry * math.sin(a)
             if (y < 0) != back:
                 continue
-            pt = QPointF(cx + x, cy + 22 + y)
-            fade = (1 - i / 6) * orb
+            pt = QPointF(cx + x, cy + 24 + y)
+            fade = (1 - i / 5) * orb
             p.setPen(Qt.NoPen)
             if i == 0:
-                halo = QRadialGradient(pt, 10)
-                halo.setColorAt(0, _alpha(BOLT, 0.9 * orb))
-                halo.setColorAt(0.4, _alpha(CYAN, 0.5 * orb))
-                halo.setColorAt(1, _alpha(CYAN, 0))
-                p.setBrush(QBrush(halo))
-                p.drawEllipse(pt, 10, 10)
-                p.setBrush(_alpha(GOLD, orb))
-                p.drawEllipse(pt, 3.2, 3.2)
+                p.setBrush(_alpha(self.glow, 0.3 * orb))
+                p.drawEllipse(pt, 8, 8)
+                p.setPen(QPen(_alpha(SILK, orb), 0.8))
+                p.setBrush(Qt.NoBrush)
+                for k in range(4):
+                    ang = math.pi * k / 4 + self.t * 3
+                    p.drawLine(QPointF(pt.x() - 4 * math.cos(ang), pt.y() - 4 * math.sin(ang)),
+                               QPointF(pt.x() + 4 * math.cos(ang), pt.y() + 4 * math.sin(ang)))
+                p.drawEllipse(pt, 2.6, 2.6)
             else:
-                p.setBrush(_alpha(CYAN, 0.45 * fade))
-                p.drawEllipse(pt, 3.0 - i * 0.35, 3.0 - i * 0.35)
-
-    def _strike(self, p, cx, cy, since, flick):
-        """A bolt from the sky onto the helmet gem: on, gap, on again, fade (real lightning
-        flickers like that)."""
-        if since < 0.07:
-            a = 1.0
-        elif since < 0.12:
-            a = 0.15
-        elif since < 0.35:
-            a = 1.0 - (since - 0.12) / 0.23 * 0.3
-        else:
-            a = max(0.0, 0.7 * (1 - (since - 0.35) / (STRIKE_S - 0.35)))
-        head = self._hammer_head(cx, cy)
-        top = QPointF(head.x() + 10, -14)
-        gem = QPointF(cx, cy - 36 + 11.5)
-        seed = int(self.strike_t * 1000) + (flick % 2 if since < 0.35 else 0)
-        draw_bolt(p, bolt_path(top, head, seed, 7, 8, branch=True), a, 2.0, CYAN)
-        if since > 0.05:   # the hammer passes the charge on to his helmet gem
-            draw_bolt(p, bolt_path(head, gem, seed + 3, 4, 4), a * 0.8, 1.2, CYAN)
-        # sparks thrown off where it lands
-        if since < 0.5:
-            rnd = random.Random(int(self.strike_t * 1000))
-            for _ in range(7):
-                ang = rnd.uniform(math.pi * 0.9, math.pi * 2.1)
-                d = 6 + 26 * (since / 0.5)
-                pt = QPointF(gem.x() + d * math.cos(ang), gem.y() + d * math.sin(ang) * 0.7
-                             + 14 * (since / 0.5) ** 2)
-                p.setPen(Qt.NoPen)
-                p.setBrush(_alpha(BOLT if rnd.random() < 0.5 else GOLD, 1 - since / 0.5))
-                p.drawEllipse(pt, 1.4, 1.4)
-
-    # ---- the hammer ------------------------------------------------------
-
-    def _hammer_pose(self, cx, cy):
-        """Grip position and angle (degrees, 0 = head up)."""
-        sp = self.springs
-        rm = self.reduced_motion
-        raise_ = max(0.0, sp["hraise"].value)
-        rest = max(0.0, min(1.0, sp["hrest"].value))
-        sway = 0.0 if rm else 7.0 * math.sin(self.t * 1.3)
-        float_ = 0.0 if rm else 1.6 * math.sin(self.t * 2.1 + 1.0)
-        ang = sway * (1 - rest) - 18 * raise_ + 82 * rest + sp["hflip"].value
-        if self.mood == "working" and not rm and not self.offline:
-            ang += (self.t * 540.0) % 360.0 * min(1.0, sp["busy"].value * 1.5)   # twirl
-        x = cx + 46 - 6 * rest
-        y = cy + 18 - 20 * raise_ + float_ * (1 - rest) + 14 * rest
-        return x, y, ang
+                p.setBrush(_alpha(SILK, 0.4 * fade))
+                p.drawEllipse(pt, 1.8 - i * 0.25, 1.8 - i * 0.25)
 
     def _hammer_head(self, cx, cy) -> QPointF:
-        x, y, ang = self._hammer_pose(cx, cy)
-        a = math.radians(ang)
-        return QPointF(x + 16 * math.sin(a), y - 16 * math.cos(a))
+        """Where the web leaves him: the tip of the raised front-right leg (the name is kept
+        for app.py, which aims the screen-wide shot here)."""
+        raise_ = max(0.0, self.springs["hraise"].value)
+        return QPointF(cx + 38 - 6 * raise_, cy - 22 - 30 * raise_)
 
-    def _hammer(self, p, cx, cy, busy, flick, since_strike):
-        x, y, ang = self._hammer_pose(cx, cy)
-        dim = self.offline
-        charged = max(busy, 1.0 if 0 <= since_strike < 0.9 else 0.0,
-                      1.0 if self.t - self.flare_t < 0.6 else 0.0)
-        p.save()
-        p.translate(x, y)
-        p.rotate(ang)
-        # shadow-side caps, then the steel head
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(52, 60, 72) if not dim else QColor(40, 44, 52))
-        p.drawRoundedRect(QRectF(-13.5, -21, 3, 10), 1, 1)
-        p.drawRoundedRect(QRectF(10.5, -21, 3, 10), 1, 1)
-        g = QLinearGradient(0, -23, 0, -9)
-        g.setColorAt(0, QColor("#F1F5FA") if not dim else QColor(120, 126, 136))
-        g.setColorAt(0.5, QColor("#A8B4C3") if not dim else QColor(90, 96, 106))
-        g.setColorAt(1, QColor("#4A5464") if not dim else QColor(50, 54, 62))
-        p.setBrush(QBrush(g))
-        p.setPen(QPen(QColor(28, 34, 42), 0.8))
-        p.drawRoundedRect(QRectF(-11, -23, 22, 14), 2.5, 2.5)
-        # runes along the head, glowing with charge
-        rune = _alpha(BOLT if charged > 0.5 else CYAN, 0.35 + 0.65 * charged) if not dim \
-            else QColor(80, 90, 100)
-        p.setPen(QPen(rune, 0.9, Qt.SolidLine, Qt.RoundCap))
-        for i, (a0, a1, b0, b1) in enumerate(((-7, -19, -7, -13), (-4, -19, -2, -13),
-                                              (1, -19, 1, -13), (1, -19, 4, -16),
-                                              (6, -19, 6, -13), (6, -16, 8, -13))):
-            p.drawLine(QPointF(a0, a1), QPointF(b0, b1))
-        # collar, wrapped handle, pommel
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(GOLD) if not dim else QColor(110, 96, 64))
-        p.drawRoundedRect(QRectF(-3.2, -9.5, 6.4, 2.6), 0.8, 0.8)
-        p.setBrush(QColor(84, 54, 32) if not dim else QColor(60, 48, 40))
-        p.drawRoundedRect(QRectF(-1.9, -7, 3.8, 19), 1, 1)
-        p.setPen(QPen(QColor(44, 26, 14), 0.7))
-        for k in range(5):
-            yy = -5.5 + k * 3.6
-            p.drawLine(QPointF(-1.9, yy + 1.4), QPointF(1.9, yy))
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(GOLD) if not dim else QColor(110, 96, 64))
-        p.drawRoundedRect(QRectF(-2.8, 12, 5.6, 3), 1, 1)
-        p.restore()
-
-        if self.mood == "thinking" and not self.reduced_motion and busy > 0.2:
-            head = self._hammer_head(cx, cy)
-            rnd = random.Random(flick * 7)
-            for _ in range(2):
-                ang2 = rnd.uniform(0, 2 * math.pi)
-                end = QPointF(head.x() + 9 * math.cos(ang2), head.y() + 9 * math.sin(ang2))
-                draw_bolt(p, bolt_path(head, end, rnd.randint(0, 1 << 20), 3, 2.5), 0.8 * busy,
-                          0.8, VOLT)
+    def _strike(self, p, cx, cy, since, flick):
+        """A task finished: he shoots a line of web up and out; it sticks with a splat."""
+        start = self._hammer_head(cx, cy)
+        end = QPointF(cx + 58, -14)
+        grow = min(1.0, since / 0.14)
+        fade = 1.0 if since < 0.5 else max(0.0, 1 - (since - 0.5) / (STRIKE_S - 0.5))
+        tip = QPointF(start.x() + (end.x() - start.x()) * grow, start.y() + (end.y() - start.y()) * grow)
+        draw_web(p, start, tip, fade, sag=3.0 * (1 - grow), width=1.8)
+        if grow >= 1.0:
+            web_splat(p, end, 9, fade, int(self.strike_t * 1000))
 
     def _shield(self, p, cx, cy, f):
         """A gold hex shield that pulses out from him and fades."""

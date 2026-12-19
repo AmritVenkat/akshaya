@@ -1,7 +1,7 @@
 "use strict";
-// Core view: Akshaya's reactor (a sphere of ~1600 sparks around a bright core) plus the HUD
-// cards around it. The sphere shows what Akshaya is doing:
-//   standby  slow turn, soft breathing          thinking  sparks pull in, lightning arcs jump
+// Core view: Akshaya's reactor (a sphere of ~1600 sparks around a bright core, hung in a
+// spider's web) plus the HUD cards around it. The sphere shows what Akshaya is doing:
+//   standby  slow turn, soft breathing          thinking  sparks pull in, silk strands quiver
 //   working  fast spin, an electric belt         speaking  the shell ripples with the words
 //   needs you  gold                               offline   grey, dim, almost still
 // Motion rules: values glide toward their targets (frame-rate independent), constant
@@ -11,8 +11,8 @@
 const Core = (() => {
   const N = 1600;
   const COLORS = {
-    standby: [95, 225, 255], think: [150, 190, 255], work: [95, 225, 255],
-    speak: [130, 240, 255], needs: [255, 201, 77], off: [90, 104, 118], error: [255, 107, 107],
+    standby: [255, 77, 106], think: [179, 140, 255], work: [255, 77, 106],
+    speak: [255, 143, 163], needs: [255, 201, 77], off: [90, 104, 118], error: [255, 154, 61],
   };
   const TARGET = {   // spin speed, jitter, shell scale, core glow
     standby: [0.18, 0.012, 1.0, 0.75], think: [0.35, 0.03, 0.9, 1.0], work: [1.25, 0.02, 1.02, 1.0],
@@ -23,7 +23,7 @@ const Core = (() => {
   let canvas, ctx, w = 0, h = 0, dpr = 1;
   const pts = [];
   let mode = "standby", running = false, last = 0, t = 0, ry = 0;
-  const cur = { speed: 0.18, jitter: 0.01, scale: 1, glow: 0.75, col: [95, 225, 255] };
+  const cur = { speed: 0.18, jitter: 0.01, scale: 1, glow: 0.75, col: [255, 77, 106] };
   let spawn = 1, ripple = 0, flash = 0;
   let arcs = [], arcAt = 0;
 
@@ -66,21 +66,6 @@ const Core = (() => {
   }
 
   const easeBack = (x) => { const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
-
-  function jag(ax, ay, bx, by) {
-    // a small lightning path between two points (midpoint displacement)
-    let p = [[ax, ay], [bx, by]], off = Math.hypot(bx - ax, by - ay) * 0.25;
-    for (let lvl = 0; lvl < 4; lvl++) {
-      const o = [p[0]];
-      for (let i = 0; i < p.length - 1; i++) {
-        const [x0, y0] = p[i], [x1, y1] = p[i + 1];
-        const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, d = (Math.random() * 2 - 1) * off;
-        o.push([(x0 + x1) / 2 - dy / l * d, (y0 + y1) / 2 + dx / l * d], [x1, y1]);
-      }
-      p = o; off *= 0.5;
-    }
-    return p;
-  }
 
   function frame(now, still) {
     if (!ctx || !w || !h) return;
@@ -166,15 +151,23 @@ const Core = (() => {
       if (t > arcAt) {
         arcAt = t + 0.12;
         arcs = [];
-        for (let i = 0; i < 2; i++) {
-          const a1 = Math.random() * 6.28, a2 = a1 + 0.6 + Math.random() * 1.4;
-          const rr = rad * 0.95;
-          arcs.push(jag(cx + Math.cos(a1) * rr, cy + Math.sin(a1) * rr * 0.9, cx + Math.cos(a2) * rr * 0.4, cy + Math.sin(a2) * rr * 0.35));
+        for (let i = 0; i < 3; i++) {
+          // a strand of silk from the web onto the sphere, trembling
+          const a1 = Math.random() * 6.28, rr = rad * 1.3;
+          const x0 = cx + Math.cos(a1) * rr, y0 = cy + Math.sin(a1) * rr;
+          const x1 = cx + Math.cos(a1) * rad * 0.5, y1 = cy + Math.sin(a1) * rad * 0.5;
+          const s = (Math.random() - 0.5) * 18;
+          const pts = [];
+          for (let q = 0; q <= 12; q++) {
+            const f = q / 12, bow = Math.sin(f * Math.PI) * s;
+            pts.push([x0 + (x1 - x0) * f - Math.sin(a1) * bow, y0 + (y1 - y0) * f + Math.cos(a1) * bow]);
+          }
+          arcs.push(pts);
         }
       }
       for (const arc of arcs) {
         for (const [lw, al] of [[5, 0.12], [1.3, 0.9]]) {
-          ctx.strokeStyle = lw > 2 ? `rgba(${r},${g},${b},${al})` : `rgba(240,250,255,${al})`;
+          ctx.strokeStyle = lw > 2 ? `rgba(${r},${g},${b},${al})` : `rgba(244,246,255,${al})`;
           ctx.lineWidth = lw; ctx.beginPath();
           arc.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
           ctx.stroke();
@@ -185,6 +178,24 @@ const Core = (() => {
     // HUD rings around the sphere: tick marks and two arcs that turn slowly
     ctx.globalCompositeOperation = "source-over";
     const ringR = R * 1.32;
+    // the web the reactor hangs in: spokes and a spiral of silk, turning very slowly
+    {
+      const n = 16, turn = reduce.matches ? 0 : t * 0.03;
+      ctx.strokeStyle = "rgba(244,246,255,0.10)"; ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = turn + (i / n) * 6.2832;
+        ctx.moveTo(cx + Math.cos(a) * rad * 1.02, cy + Math.sin(a) * rad * 1.02);
+        ctx.lineTo(cx + Math.cos(a) * ringR * 1.55, cy + Math.sin(a) * ringR * 1.55);
+      }
+      for (const f of [1.1, 1.28, 1.46]) {
+        for (let i = 0; i <= n; i++) {
+          const a = turn + (i / n) * 6.2832, rr = ringR * f * (i % 2 ? 0.96 : 1);
+          i ? ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+        }
+      }
+      ctx.stroke();
+    }
     ctx.strokeStyle = `rgba(${r},${g},${b},0.16)`; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, 6.2832); ctx.stroke();
     ctx.strokeStyle = `rgba(${r},${g},${b},0.35)`;
