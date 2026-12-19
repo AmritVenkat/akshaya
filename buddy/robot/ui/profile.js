@@ -97,7 +97,7 @@ function renderProfile() {
   for (const s of profAuto.stack) chips.append(el("span", { class: "tech", title: `used in ${s.repos} repo${s.repos === 1 ? "" : "s"}` }, s.name, el("small", { text: `×${s.repos}` })));
   p.stack.forEach((s, i) => chips.append(el("span", { class: "tech mine" }, s.name,
     profEdit ? el("button", { "aria-label": "Remove " + s.name, text: "✕", onclick: () => { p.stack.splice(i, 1); renderProfile(); } }) : null)));
-  if (!chips.children.length) chips.append(el("p", { class: "note", text: "Nothing detected yet. Buddy scans your git repos every night; you can also add tech yourself." }));
+  if (!chips.children.length) chips.append(el("p", { class: "note", text: "Nothing detected yet. Akshaya scans your git repos every night; you can also add tech yourself." }));
   st.append(chips);
   if (profEdit) {
     const add = el("input", { class: "inl", style: "width:min(340px,100%)", placeholder: "Add tech and press Enter (e.g. Docker)" });

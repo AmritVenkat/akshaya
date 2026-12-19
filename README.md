@@ -207,13 +207,7 @@ buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 buddy voice test                   # 5 s mic check: shows what Whisper heard
 ```
 
-Buddy is a storm guardian: a navy robot with a gold winged helmet, a cape, lightning-blue
-eyes and a rune-marked war hammer floating at his side (inspired by Thor of Norse myth; an
-original drawing, not any film's character or hammer). When he starts, lightning lands on
-the hammer. Click him and his menu fans out around him as a ring of HUD buttons (no
-dropdown): Open Buddy, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on
-the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter
-work too. Drag him anywhere and he remembers the spot. He is only a face for the daemon, so closing him stops
+The robot is called **Akshaya** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command and folder are still `buddy`). Akshaya is a storm android: a faceted gunmetal helmet with a crest gem and swept chrome blade fins, a black glass visor with slanted light-slit eyes, an armoured chest with a glowing core, hover jets and a turning halo of light. Every edge light takes the mood colour. A rune-marked war hammer floats beside it (inspired by Thor of Norse myth; an original drawing, not any film's character or hammer). When it starts, lightning lands on the hammer. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Akshaya, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
 nothing.
 
 **While he works you can see it.** Thinking charges him up (energy streaks pull in, arcs

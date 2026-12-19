@@ -160,7 +160,7 @@ class Daemon:
                               trigger="schedule")
             await asyncio.sleep(300)
 
-    async def _notify(self, message: str, title: str = "Buddy", trigger: str = "schedule",
+    async def _notify(self, message: str, title: str = "Akshaya", trigger: str = "schedule",
                       force: bool = False) -> None:
         if not self.cfg.ntfy_topic:
             return
@@ -327,7 +327,7 @@ class Daemon:
             return
         label = self.timer["label"]
         self._end_timer(completed=True)
-        await self._notify(f"⏰ Time's up: {label}", "Buddy timer", "system", force=True)
+        await self._notify(f"⏰ Time's up: {label}", "Akshaya timer", "system", force=True)
 
     def focus_today_minutes(self) -> float:
         from buddy.events import parse_since
@@ -629,8 +629,8 @@ class Daemon:
     async def _m_notify(self, params, send, reader) -> None:
         from buddy.notify import send_ntfy
 
-        msg = str(params.get("message", "Hello from Buddy"))
-        title = str(params.get("title", "Buddy"))
+        msg = str(params.get("message", "Hello from Akshaya"))
+        title = str(params.get("title", "Akshaya"))
         try:
             await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic, msg,
                                     title=title)

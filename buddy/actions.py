@@ -85,7 +85,7 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
         body = (f"# {card['title']}\n\n- Link: {p.get('url', '-')}\n- Deadline: {deadline or '-'}\n"
                 f"- Theme: {p.get('theme', '-')}\n- Mode: {p.get('mode', '-')}\n"
                 f"- Why it suits you: {p.get('why', '-')}\n\n## Starter idea\n\n"
-                f"{idea or '_Ask Buddy: hackathon mode for this problem statement._'}\n")
+                f"{idea or '_Ask Akshaya: hackathon mode for this problem statement._'}\n")
 
         def write_note():
             f.parent.mkdir(parents=True, exist_ok=True)

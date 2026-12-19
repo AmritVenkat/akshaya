@@ -149,7 +149,7 @@ class _Page(QWebEnginePage):
 class Panel(QWebEngineView):
     def __init__(self, link, backlog, icon: QIcon | None = None):
         super().__init__()
-        self.setWindowTitle("Buddy")
+        self.setWindowTitle("Akshaya")
         if icon:
             self.setWindowIcon(icon)
         from PySide6.QtWidgets import QApplication

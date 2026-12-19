@@ -378,7 +378,7 @@ async function loadInbox() {
   onState({ ...live.state, pending: cards.length });
   if (!cards.length) {
     box.append(el("div", { class: "empty" },
-      el("p", { text: "Nothing waiting for you. Buddy looks for hackathons every morning; you can also look now." }),
+      el("p", { text: "Nothing waiting for you. Akshaya looks for hackathons every morning; you can also look now." }),
       el("button", { class: "btn yes", onclick: runScout, text: "Find hackathons" })));
     return;
   }
@@ -527,7 +527,7 @@ async function loadToday(force) {
 // ---- access ---------------------------------------------------------------------------
 const SCOPE_WORDS = {
   "https://www.googleapis.com/auth/gmail.readonly": "Read your Gmail",
-  "https://www.googleapis.com/auth/gmail.compose": "Write Gmail drafts, only after your Yes (Google's permission would also allow sending; Buddy never sends)",
+  "https://www.googleapis.com/auth/gmail.compose": "Write Gmail drafts, only after your Yes (Google's permission would also allow sending; Akshaya never sends)",
   "https://www.googleapis.com/auth/calendar.events": "Add calendar events, only after your Yes",
   "https://www.googleapis.com/auth/tasks": "Read your tasks and add new ones after your Yes",
 };
@@ -585,7 +585,7 @@ async function loadAccess() {
 
   const f = block("Your files");
   f.append(
-    grant("Folders Buddy may search", a.files.roots.join(", "), "read only", "on"),
+    grant("Folders Akshaya may search", a.files.roots.join(", "), "read only", "on"),
     grant("File text to cloud AI", a.files.cloud_snippets ? "Allowed in config.toml" : "Never: file text only goes to the local model",
       a.files.cloud_snippets ? "allowed" : "blocked", a.files.cloud_snippets ? "gold" : "on"),
     el("p", { class: "note", text: "Keys, .env files, SSH keys and password stores are skipped even inside these folders." }));
@@ -651,7 +651,7 @@ new QWebChannel(qt.webChannelTransport, (ch) => {
   wire();
   bridge.backlog((j) => {
     const evs = JSON.parse(j);
-    if (!evs.length) $("#feed").append(el("div", { class: "empty", id: "feedEmpty", text: "Nothing yet. When Buddy works, each step shows up here live." }));
+    if (!evs.length) $("#feed").append(el("div", { class: "empty", id: "feedEmpty", text: "Nothing yet. When Akshaya works, each step shows up here live." }));
     for (const ev of evs) addEvent(ev, false);
   });
   refreshSetup();

@@ -209,7 +209,7 @@ class RadialMenu(QWidget):
             sub = it.hint if it.hint and not it.hint.isdigit() else ""
             colr = GOLD if it.accent else ICE
         else:
-            text, sub, colr = "BUDDY", self.status, ICE
+            text, sub, colr = "AKSHAYA", self.status, ICE
         a = self.facing
         anchor = QPointF(c.x() + (R_OUT + 72) * math.cos(a), c.y() + (R_OUT + 72) * math.sin(a))
         anchor.setX(max(110, min(SIZE - 110, anchor.x())))
