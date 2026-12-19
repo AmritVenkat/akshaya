@@ -97,7 +97,8 @@ def test_vault_backs_off_after_wrong_tries(tmp_path):
 
 
 def test_vault_auto_locks(tmp_path):
-    v = _vault(tmp_path, auto_lock_minutes=0)
+    v = _vault(tmp_path)
+    v.auto_lock = 0                     # set after setup, so setup itself is not cut short
     import time as _t
     _t.sleep(0.01)
     v.tick()
