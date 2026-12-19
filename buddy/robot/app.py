@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSyste
                                QVBoxLayout, QWidget)
 
 from buddy import client, config
-from buddy.robot.chip import MenuItem, Popover, StatusChip, humanize
+from buddy.robot.chip import MenuItem, StatusChip, humanize
+from buddy.robot.radial import RadialMenu
 from buddy.robot.face import CYAN, FaceState, bolt_path, draw_bolt, reduced_motion_enabled
 
 W, H = 140, 140
@@ -326,7 +327,12 @@ class Robot(QWidget):
             return
         if self.overlay is None:
             self.overlay = StrikeOverlay()
-        self.overlay.fire(self.mapToGlobal(QPoint(W // 2, 40)))
+        # land on the hammer head: face coordinates are 120x128, scaled and centred in W x H
+        s = min(W / 120.0, H / 128.0)
+        head = self.face._hammer_head(60.0, 64.0)
+        x = (W - 120 * s) / 2 + head.x() * s
+        y = (H - 128 * s) / 2 + (head.y() - 20) * s   # where the hammer is once lifted
+        self.overlay.fire(self.mapToGlobal(QPoint(int(x), int(y))))
 
     def enterEvent(self, e):
         self.face.hover = True
@@ -506,34 +512,36 @@ class Robot(QWidget):
             status = f"{pending} waiting for your yes or no"
         else:
             status = "Ready" + (" · local only" if priv else "")
-        top = [MenuItem("\uE768", "Start Buddy", self.start_daemon, accent=True)] \
-            if not self.online else []
         main = [
+            MenuItem("\uE945", "Open Buddy", lambda: self.open_panel("core")),
             MenuItem("\uE8BD", "Chat", lambda: self.open_panel("chat")),
             MenuItem("\uE715", "Inbox", lambda: self.open_panel("inbox"),
                      hint=str(pending) if pending else ""),
             MenuItem("\uE787", "Forecast", lambda: self.open_panel("today")),
-            MenuItem("\uE72E", "Access", lambda: self.open_panel("access")),
+            MenuItem("\uE77B", "Profile", lambda: self.open_panel("profile")),
+            MenuItem("\uE8B7", "Vault", lambda: self.open_panel("vault")),
             MenuItem("\uE81C", "Activity", lambda: self.open_panel("activity")),
+            MenuItem("\uE8D7", "Access", lambda: self.open_panel("access")),
+            MenuItem("\uED1A", "Hide for an hour", self.snooze),
+            MenuItem("\uE7E8", "Quit robot", QApplication.quit),
         ]
-        tools = [
+        quick = ([MenuItem("\uE768", "Start Buddy", self.start_daemon, accent=True)]
+                 if not self.online else [])
+        quick += [
             (MenuItem("\uE71A", "Stop focus", lambda: self.link.call("timer", {"action": "stop"}),
                       hint=self.face.timer_text) if timer else
              MenuItem("\uE916", "Focus 25 min", lambda: self._focus(25), hint="mutes alerts")),
             MenuItem("\uE720", "Talk to Buddy", self._voice_help,
-                     hint=cfg.ask_hotkey.replace("ctrl", "Ctrl").replace("alt", "Alt")
+                     hint="hold " + cfg.ask_hotkey.replace("ctrl", "Ctrl").replace("alt", "Alt")
                      .replace("space", "Space")),
             MenuItem("\uE70F", "Quick note", self.capture),
-        ]
-        more = [
             MenuItem("\uE785" if priv else "\uE72E",
-                     "Use cloud models again" if priv else "Local only",
-                     lambda: self.link.call("privacy", {"on": not priv})),
-            MenuItem("\uED1A", "Hide for an hour", self.snooze),
-            MenuItem("\uE7E8", "Quit robot", QApplication.quit),
+                     "Use cloud again" if priv else "Local only",
+                     lambda: self.link.call("privacy", {"on": not priv}),
+                     hint="AI stays on this laptop" if not priv else "", accent=priv),
         ]
-        self._menu = Popover("Buddy", status, [top, main, tools, more], self.face.reduced_motion)
-        self._menu.popup_near(self.frameGeometry())
+        self._menu = RadialMenu(status, main, quick, self.face.reduced_motion)
+        self._menu.popup_at(self.frameGeometry().center())
 
     def _focus(self, minutes: int) -> None:
         self.link.call("timer", {"action": "start", "minutes": minutes, "label": "Focus",
@@ -663,4 +671,5 @@ def main(with_voice: bool = True) -> int:
     app.aboutToQuit.connect(r.shutdown)
     r.show()
     r.say("⚡ Storm's ready. Click me for the menu, drag me anywhere.", 5)
+    QTimer.singleShot(700, r._strike)   # the opening: lightning lands on Buddy's hammer
     return app.exec()

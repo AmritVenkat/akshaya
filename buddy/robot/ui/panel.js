@@ -102,6 +102,9 @@ function showTab(name) {
   if (name === "inbox") loadInbox();
   if (name === "today" && !loaded.today) loadToday();
   if (name === "access") loadAccess();
+  if (name === "profile") loadProfile();
+  if (name === "vault") loadVault();
+  if (name === "core") { Core.kick(); CoreHud.start(); }
   if (name === "chat") setTimeout(() => $("#input").focus(), 0);
 }
 window.showTab = showTab;
@@ -114,6 +117,7 @@ function onWork(ev) {
   const now = Date.now();
   if (now - live.last > 4000) live.start = now;
   live.last = now;
+  live.type = ev.type;
   live.text = ev.human || ev.summary;
   renderLive();
   const t = $("#thinkingText");
@@ -147,8 +151,10 @@ function boltPoints(x0, y0, x1, y1, segs, jitter) {
 function strike() {
   if (reduced.matches || document.hidden) return;
   const box = $("#strike");
+  const onCore = $("#view-core").classList.contains("on");
   const orb = $("#orb").getBoundingClientRect();
-  const x1 = orb.left + orb.width / 2, y1 = orb.top + 4;
+  const [x1, y1] = onCore ? Core.center() : [orb.left + orb.width / 2, orb.top + 4];
+  if (onCore) setTimeout(() => Core.flash(), 60);
   const x0 = x1 + 120 + Math.random() * innerWidth * 0.4;
   const pts = boltPoints(x0, -10, x1, y1, 32, 60);
   const ns = "http://www.w3.org/2000/svg";
@@ -190,6 +196,25 @@ function renderLive() {
   else if (live.state.pending) s.textContent = `${live.state.pending} waiting for you`;
   else s.textContent = "Ready";
   $("#live").hidden = !b;
+  // the reactor and the HUD words follow the same state
+  const st = live.state;
+  const WORKISH = ["tool_call", "tool_result", "file_read", "file_write", "approval_answer"];
+  const m = st.offline ? "off" : b ? (WORKISH.includes(live.type) ? "work" : chatStreaming ? "speak" : "think")
+    : (st.pending || 0) > 0 ? "needs" : "standby";
+  Core.setMode(m);
+  const WORD = { off: "OFFLINE", work: "WORKING", think: "THINKING", speak: "SPEAKING", needs: "NEEDS YOU", standby: "STANDBY" };
+  const cw = $("#coreWord");
+  cw.textContent = WORD[m];
+  cw.className = "core-word" + (m === "needs" ? " gold" : m === "off" ? " off" : "");
+  let line = "Storm's ready.";
+  if (st.offline) line = "The daemon isn't running. Start it from the robot's menu.";
+  else if (b) line = live.text;
+  else if (st.timer) line = "Focus · " + fmtLeft(st.timer.ends) + " left";
+  else if (st.pending) line = st.pending + (st.pending === 1 ? " card" : " cards") + " waiting for your yes or no";
+  $("#coreLine").textContent = line;
+  const lp = $("#linkPill");
+  lp.textContent = st.offline ? "OFFLINE" : st.privacy ? "LOCAL ONLY" : "ONLINE";
+  lp.className = "pill-link" + (st.offline ? " off" : st.privacy ? " local" : "");
   if (b) {
     $("#liveText").textContent = live.text;
     $("#liveSecs").textContent = Math.round((Date.now() - live.start) / 1000) + "s";
@@ -201,8 +226,14 @@ function fmtLeft(ends) {
 }
 setInterval(renderLive, 500);
 
+let setup = null;
+function refreshSetup() {
+  if (bridge) bridge.setupState((j) => { setup = JSON.parse(j); CoreHud.link(live.state, setup); });
+}
 function onState(st) {
   live.state = st;
+  CoreHud.pending(st.pending || 0);
+  CoreHud.link(st, setup);
   const c = $("#inboxCount");
   c.hidden = !st.pending;
   c.textContent = st.pending || "";
@@ -232,6 +263,7 @@ function runTitle(ev) {
 function addEvent(ev, animate) {
   const feed = $("#feed");
   $("#feedEmpty")?.remove();
+  CoreHud.addLog(ev, animate);
   const key = ev.run_id || "sys-" + (ev.ts || "").slice(0, 13);
   let run = runs.get(key);
   if (!run) {
@@ -291,6 +323,7 @@ function addMsg(role, text) {
   node.scrollIntoView({ block: "end" });
   return node;
 }
+let chatStreaming = false;
 function send(text) {
   text = text.trim();
   if (!text || chatBusy) return;
@@ -304,6 +337,8 @@ function send(text) {
   let acc = "";
   call("chat", { messages: history.slice(-24) }, (m) => {
     if (m.type === "chunk") {
+      chatStreaming = true;
+      Core.pulse();
       acc += m.text;
       body.innerHTML = md(acc);
       body.classList.add("caret");
@@ -319,6 +354,7 @@ function send(text) {
         bot.append(el("div", { class: m.private ? "where local" : "where", text: m.private ? "Answered on this laptop" : "" }));
       }
       chatBusy = false;
+      chatStreaming = false;
       $("#send").disabled = !$("#input").value.trim();
       bot.scrollIntoView({ block: "end" });
     }
@@ -431,10 +467,11 @@ async function loadToday(force) {
   box.replaceChildren();
   if (res.type === "error") { box.append(problem({ error: res.message })); return; }
   const b = res.data;
+  CoreHud.today(b);
   const google = (r) => {
     if (r.ok) return null;
     if (!setup.google_client) return el("p", { class: "note", text: "Connect Google to see this: save your OAuth client file as .buddy\\credentials.json in your user folder, then press Connect." });
-    return el("button", { class: "btn no", text: "Connect Google", onclick: () => { bridge.googleLogin(); setTimeout(() => call("google_changed", {}), 30000); } });
+    return el("button", { class: "btn no", text: "Connect Google", onclick: () => { bridge.googleLogin(); setTimeout(() => call("google_changed", {}, refreshSetup), 30000); } });
   };
   const left = el("div"), right = el("div");
 
@@ -575,6 +612,17 @@ function wire() {
   $("#scoutBtn").addEventListener("click", runScout);
   $("#refreshToday").addEventListener("click", () => loadToday(true));
   $("#refreshAccess").addEventListener("click", loadAccess);
+  for (const b of $$("[data-go]")) b.addEventListener("click", () => showTab(b.dataset.go));
+  $("#ask").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("#askInput").value.trim();
+    if (!v) return;
+    $("#askInput").value = "";
+    showTab("chat");
+    send(v);
+  });
+  wireProfile();
+  wireVault();
   $("#privacy").addEventListener("change", (e) => call("privacy", { on: e.target.checked }, () => {
     if ($("#view-access").classList.contains("on")) loadAccess();
   }));
@@ -606,7 +654,8 @@ new QWebChannel(qt.webChannelTransport, (ch) => {
     if (!evs.length) $("#feed").append(el("div", { class: "empty", id: "feedEmpty", text: "Nothing yet. When Buddy works, each step shows up here live." }));
     for (const ev of evs) addEvent(ev, false);
   });
-  showTab(window.wantTab || localStorage.getItem("tab") || "activity");
+  refreshSetup();
+  showTab(window.wantTab || localStorage.getItem("tab") || "core");
   // a cold brief takes several seconds (GitHub, LeetCode): start it now so Today is ready
   setTimeout(() => { if (!loaded.today) loadToday(); }, 1200);
 });

@@ -1,4 +1,5 @@
-"""Buddy's app window: Activity, Chat, Inbox and Today, so nothing needs the terminal.
+"""Buddy's app window (the black HUD): Core, Chat, Activity, Inbox, Forecast, Profile, Vault
+and Access, so nothing needs the terminal.
 
 The page (buddy/robot/ui/) is local HTML. It talks to Python through QWebChannel; Python
 forwards an allow-listed set of daemon methods. The page never loads anything remote, and
@@ -14,19 +15,25 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QUrl, Signal, Slot
+from PySide6.QtWidgets import QFileDialog
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from buddy import config
+from buddy.robot import sysinfo
+from buddy.vault import root as vault_root, runnable
 
 UI_DIR = Path(__file__).with_name("ui")
 
 # what the page may ask the daemon for (no shutdown, no key or file-index admin)
 ALLOWED = {"chat", "inbox", "decide", "brief", "tasks", "calendar", "leetcode", "github",
            "mail", "scout", "timer", "capture", "privacy", "robot_state", "status",
-           "google_changed", "chat_end", "access", "google_logout"}
+           "google_changed", "chat_end", "access", "google_logout",
+           "profile_get", "profile_save", "vault_list", "vault_update", "vault_remove"}
+# vault_add and vault_path are not here: files are only ever picked with the Windows file
+# dialog (vaultAdd), and paths are resolved in Python (openVault), never by the page.
 
 
 class Bridge(QObject):
@@ -40,6 +47,7 @@ class Bridge(QObject):
         super().__init__()
         self.link = link
         self._backlog = backlog
+        self.window = None            # set by Panel, parent for the file dialog
 
     @Slot(str, str, str)
     def request(self, rid: str, method: str, params: str) -> None:
@@ -70,6 +78,45 @@ class Bridge(QObject):
         args = [str(shim), "google", "login"] if shim.exists() else \
             [sys.executable, "-m", "buddy", "google", "login"]
         subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    @Slot(result=str)
+    def sysStats(self) -> str:
+        return json.dumps(sysinfo.snapshot())
+
+    @Slot(str, str)
+    def vaultAdd(self, rid: str, category: str) -> None:
+        """Pick files with the Windows dialog and copy them into the vault."""
+        paths, _ = QFileDialog.getOpenFileNames(
+            self.window, f"Add to your vault: {category or 'Other'}",
+            str(Path.home() / "Downloads"))
+        if not paths:
+            self.reply.emit(rid, json.dumps({"type": "cancel"}))
+            return
+        self.link.request("vault_add", {"paths": paths, "category": category},
+                          lambda m: self.reply.emit(rid, json.dumps(m, default=str)))
+
+    def _vault_file(self, item_id: str, then) -> None:
+        def got(m):
+            if m.get("type") != "vault_path":
+                return
+            p = Path(m["path"]).resolve()
+            if p.is_relative_to(vault_root().resolve()) and p.is_file():
+                then(p)
+        self.link.call("vault_path", {"id": item_id}, got)
+
+    @Slot(str)
+    def openVault(self, item_id: str) -> None:
+        """Open with its normal program; programs and scripts are only shown in Explorer."""
+        self._vault_file(item_id, lambda p: self._reveal(p) if runnable(p)
+                         else QDesktopServices.openUrl(QUrl.fromLocalFile(str(p))))
+
+    @Slot(str)
+    def revealVault(self, item_id: str) -> None:
+        self._vault_file(item_id, self._reveal)
+
+    @staticmethod
+    def _reveal(p: Path) -> None:
+        subprocess.Popen(["explorer", "/select,", str(p)])
 
     @Slot(result=str)
     def setupState(self) -> str:
@@ -116,9 +163,10 @@ class Panel(QWebEngineView):
         s.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
         s.setAttribute(QWebEngineSettings.JavascriptCanOpenWindows, False)
         s.setAttribute(QWebEngineSettings.LocalStorageEnabled, True)
-        page.setBackgroundColor(Qt_color("#12172A"))
+        page.setBackgroundColor(Qt_color("#020407"))
         self.setPage(page)
         self.bridge = Bridge(link, backlog)
+        self.bridge.window = self
         self.channel = QWebChannel(self)
         self.channel.registerObject("buddy", self.bridge)
         page.setWebChannel(self.channel)

@@ -17,6 +17,10 @@ What each state looks like:
   * shield()   Buddy is guarding (asked before acting, or blocked something): a gold hex
                shield pulses out and the eyes narrow
   * hover      an energy orb spins round Buddy while the pointer is on him
+  * the hammer a rune-marked war hammer (Norse myth, not any film's design) floats at his
+               side: it sways at rest, twirls while he works, crackles while he thinks,
+               flips when he is happy, lies down when he sleeps, and on strike() he lifts
+               it and the bolt lands on the hammer before arcing into his helmet gem
 
 Motion rules (Emil Kowalski's animation philosophy, adapted to a desktop mascot):
   * state changes are springs, so a mood can change mid-transition without jumping
@@ -169,6 +173,9 @@ class FaceState:
             "wing": Spring(0.0, 220, 14),    # 0 folded .. 1 flared
             "guard": Spring(0.0, 200, 22),   # shield: eyes narrow
             "orb": Spring(0.0, 140, 20),     # hover orb presence
+            "hraise": Spring(0.0, 160, 15),  # hammer lifted to the sky (strike)
+            "hflip": Spring(0.0, 90, 13),    # hammer flip angle in degrees (happy)
+            "hrest": Spring(0.0, 120, 20),   # hammer laid down (asleep)
         }
         self.glow = QColor(GLOW["idle"])
 
@@ -182,6 +189,7 @@ class FaceState:
             self.springs["bob"].vel = -300.0   # hop
             self.springs["squash"].vel = 6.0
             self.springs["wing"].vel = 9.0
+            self.springs["hflip"].target += 360.0   # the hammer does a flip
         if mood == "needs_you":
             self.nudge_at = self.t + 0.2
 
@@ -193,6 +201,7 @@ class FaceState:
         self.strike_t = self.t
         self.springs["wing"].vel = 12.0
         self.springs["squash"].vel = -5.0
+        self.springs["hraise"].vel = 16.0         # he lifts the hammer to catch it
 
     def shield(self) -> None:
         """Buddy is guarding: asked before acting, or refused something."""
@@ -245,6 +254,8 @@ class FaceState:
         sp["guard"].target = 1.0 if guarding else 0.0
         sp["orb"].target = 1.0 if (self.hover and not rm and not self.offline) else 0.0
         sp["bob"].target = sp["squash"].target = 0.0
+        sp["hraise"].target = 0.0
+        sp["hrest"].target = 1.0 if (self.mood == "asleep" or self.offline) else 0.0
         for s in sp.values():
             s.step(dt)
 
@@ -308,6 +319,7 @@ class FaceState:
         self._cape(p, cx, cy, busy, since_strike)
         self._body(p, cx, cy, flick)
         self._wings(p, cx, cy)
+        self._hammer(p, cx, cy, busy, flick, since_strike)
 
         if busy > 0.01:
             self._storm_ring(p, cx, cy, busy, flick, back=False)
@@ -591,10 +603,13 @@ class FaceState:
             a = 1.0 - (since - 0.12) / 0.23 * 0.3
         else:
             a = max(0.0, 0.7 * (1 - (since - 0.35) / (STRIKE_S - 0.35)))
-        top = QPointF(cx + 14, -14)
+        head = self._hammer_head(cx, cy)
+        top = QPointF(head.x() + 10, -14)
         gem = QPointF(cx, cy - 36 + 11.5)
         seed = int(self.strike_t * 1000) + (flick % 2 if since < 0.35 else 0)
-        draw_bolt(p, bolt_path(top, gem, seed, 7, 9, branch=True), a, 2.0, CYAN)
+        draw_bolt(p, bolt_path(top, head, seed, 7, 8, branch=True), a, 2.0, CYAN)
+        if since > 0.05:   # the hammer passes the charge on to his helmet gem
+            draw_bolt(p, bolt_path(head, gem, seed + 3, 4, 4), a * 0.8, 1.2, CYAN)
         # sparks thrown off where it lands
         if since < 0.5:
             rnd = random.Random(int(self.strike_t * 1000))
@@ -606,6 +621,80 @@ class FaceState:
                 p.setPen(Qt.NoPen)
                 p.setBrush(_alpha(BOLT if rnd.random() < 0.5 else GOLD, 1 - since / 0.5))
                 p.drawEllipse(pt, 1.4, 1.4)
+
+    # ---- the hammer ------------------------------------------------------
+
+    def _hammer_pose(self, cx, cy):
+        """Grip position and angle (degrees, 0 = head up)."""
+        sp = self.springs
+        rm = self.reduced_motion
+        raise_ = max(0.0, sp["hraise"].value)
+        rest = max(0.0, min(1.0, sp["hrest"].value))
+        sway = 0.0 if rm else 7.0 * math.sin(self.t * 1.3)
+        float_ = 0.0 if rm else 1.6 * math.sin(self.t * 2.1 + 1.0)
+        ang = sway * (1 - rest) - 18 * raise_ + 82 * rest + sp["hflip"].value
+        if self.mood == "working" and not rm and not self.offline:
+            ang += (self.t * 540.0) % 360.0 * min(1.0, sp["busy"].value * 1.5)   # twirl
+        x = cx + 46 - 6 * rest
+        y = cy + 18 - 20 * raise_ + float_ * (1 - rest) + 14 * rest
+        return x, y, ang
+
+    def _hammer_head(self, cx, cy) -> QPointF:
+        x, y, ang = self._hammer_pose(cx, cy)
+        a = math.radians(ang)
+        return QPointF(x + 16 * math.sin(a), y - 16 * math.cos(a))
+
+    def _hammer(self, p, cx, cy, busy, flick, since_strike):
+        x, y, ang = self._hammer_pose(cx, cy)
+        dim = self.offline
+        charged = max(busy, 1.0 if 0 <= since_strike < 0.9 else 0.0,
+                      1.0 if self.t - self.flare_t < 0.6 else 0.0)
+        p.save()
+        p.translate(x, y)
+        p.rotate(ang)
+        # shadow-side caps, then the steel head
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(52, 60, 72) if not dim else QColor(40, 44, 52))
+        p.drawRoundedRect(QRectF(-13.5, -21, 3, 10), 1, 1)
+        p.drawRoundedRect(QRectF(10.5, -21, 3, 10), 1, 1)
+        g = QLinearGradient(0, -23, 0, -9)
+        g.setColorAt(0, QColor("#F1F5FA") if not dim else QColor(120, 126, 136))
+        g.setColorAt(0.5, QColor("#A8B4C3") if not dim else QColor(90, 96, 106))
+        g.setColorAt(1, QColor("#4A5464") if not dim else QColor(50, 54, 62))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(QColor(28, 34, 42), 0.8))
+        p.drawRoundedRect(QRectF(-11, -23, 22, 14), 2.5, 2.5)
+        # runes along the head, glowing with charge
+        rune = _alpha(BOLT if charged > 0.5 else CYAN, 0.35 + 0.65 * charged) if not dim \
+            else QColor(80, 90, 100)
+        p.setPen(QPen(rune, 0.9, Qt.SolidLine, Qt.RoundCap))
+        for i, (a0, a1, b0, b1) in enumerate(((-7, -19, -7, -13), (-4, -19, -2, -13),
+                                              (1, -19, 1, -13), (1, -19, 4, -16),
+                                              (6, -19, 6, -13), (6, -16, 8, -13))):
+            p.drawLine(QPointF(a0, a1), QPointF(b0, b1))
+        # collar, wrapped handle, pommel
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(GOLD) if not dim else QColor(110, 96, 64))
+        p.drawRoundedRect(QRectF(-3.2, -9.5, 6.4, 2.6), 0.8, 0.8)
+        p.setBrush(QColor(84, 54, 32) if not dim else QColor(60, 48, 40))
+        p.drawRoundedRect(QRectF(-1.9, -7, 3.8, 19), 1, 1)
+        p.setPen(QPen(QColor(44, 26, 14), 0.7))
+        for k in range(5):
+            yy = -5.5 + k * 3.6
+            p.drawLine(QPointF(-1.9, yy + 1.4), QPointF(1.9, yy))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(GOLD) if not dim else QColor(110, 96, 64))
+        p.drawRoundedRect(QRectF(-2.8, 12, 5.6, 3), 1, 1)
+        p.restore()
+
+        if self.mood == "thinking" and not self.reduced_motion and busy > 0.2:
+            head = self._hammer_head(cx, cy)
+            rnd = random.Random(flick * 7)
+            for _ in range(2):
+                ang2 = rnd.uniform(0, 2 * math.pi)
+                end = QPointF(head.x() + 9 * math.cos(ang2), head.y() + 9 * math.sin(ang2))
+                draw_bolt(p, bolt_path(head, end, rnd.randint(0, 1 << 20), 3, 2.5), 0.8 * busy,
+                          0.8, VOLT)
 
     def _shield(self, p, cx, cy, f):
         """A gold hex shield that pulses out from him and fades."""

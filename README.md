@@ -207,10 +207,13 @@ buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 buddy voice test                   # 5 s mic check: shows what Whisper heard
 ```
 
-Buddy is a storm guardian: a navy robot with a gold winged helmet, a cape and lightning-blue
-eyes (an original design). Click him for the menu: Chat, Inbox, Forecast, Access, Activity,
-Focus 25 min, Talk to Buddy, Quick note, Local only, Hide for an hour. The header line says what he is doing right now. Drag him
-anywhere and he remembers the spot. He is only a face for the daemon, so closing him stops
+Buddy is a storm guardian: a navy robot with a gold winged helmet, a cape, lightning-blue
+eyes and a rune-marked war hammer floating at his side (inspired by Thor of Norse myth; an
+original drawing, not any film's character or hammer). When he starts, lightning lands on
+the hammer. Click him and his menu fans out around him as a ring of HUD buttons (no
+dropdown): Open Buddy, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on
+the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter
+work too. Drag him anywhere and he remembers the spot. He is only a face for the daemon, so closing him stops
 nothing.
 
 **While he works you can see it.** Thinking charges him up (energy streaks pull in, arcs
@@ -218,21 +221,34 @@ crackle round a storm ring); working spins the ring fast with lightning racing a
 eyes scan, and a small chip
 next to him says the current step in plain words with a seconds counter ("Searching the web:
 hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades out when the
-work ends, and a lightning bolt strikes his helmet (and the screen, briefly; turn that
-off with `[robot] lightning = false`). Click the chip to see every step.
+work ends, he lifts the hammer and a lightning bolt strikes it, arcing into his helmet (and
+down the screen, briefly; turn that off with `[robot] lightning = false`). Click the chip to see every step.
 
-**The Buddy window** replaces reading output in a terminal (`buddy robot`, then any menu item):
+**The Buddy window** is a black HUD that replaces reading output in a terminal (`buddy
+robot`, then any menu item). It opens with a short title sequence (thunder, a bolt, the
+hammer lands with a shockwave and sparks, runes draw in, BUDDY forges in; click or any key
+skips it). Tabs sit in a dock along the bottom:
 
 | Tab | What it shows |
 |---|---|
+| Core | Buddy's reactor: a sphere of sparks that turns slowly on standby, pulls in with lightning arcs while thinking, spins with an electric belt while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
 | Activity | Every step Buddy takes, live, grouped by request; "Problems" shows only failures |
 | Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
 | Forecast | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
+| Profile | Your tech stack (found automatically in your git repos, plus anything you add), skills with levels, certificates, education, experience, links, repo projects and your resume. Certificates, marksheets and the resume link to files in your Vault |
+| Vault | Your personal files: marksheets, certificates, resume, ID scans, anything. Add with the Windows file picker, sort into folders, star, tag, search, open with one click. Stored only in `.buddy\vault` on this laptop |
 | Access | What Buddy can reach: AI models and key labels, Google permissions in plain words (with Disconnect), GitHub, LeetCode, web search, phone, which folders he may read |
 
 The page only talks to the daemon through a fixed list of read and decide methods; links
 open in your normal browser, and nothing from the web is loaded into the window.
+
+**Profile and Vault stay on this laptop.** `profile.json` and `vault\` live in your `.buddy`
+folder. Buddy never reads vault files and no AI model can reach them (the file indexer skips
+`.buddy`). Files are only added through the Windows file picker; Remove moves a file to
+`vault\.trash`, so you can get it back from Explorer. Programs and scripts in the vault are
+shown in Explorer instead of being run. `.buddy` is not backed up for you: copy `vault\`
+to OneDrive or a USB drive now and then.
 
 His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
 **thinking** / **working** (thunder charge / spinning storm ring, scanning eyes), **needs

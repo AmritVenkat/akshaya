@@ -28,6 +28,7 @@ from buddy.scout import Scout
 from buddy.keys import KeyStore
 from buddy.memory import KINDS, Memory
 from buddy.projects import find_repos, project_detail, scan_repo
+from buddy.vault import Vault
 from buddy.router import Router
 
 MAX_LINE = 16 * 1024 * 1024
@@ -49,6 +50,7 @@ class Daemon:
                                cfg.embed_model)
         self.hub = Hub(cfg, self.keys, self.log)
         self.approvals = Approvals(self.log._db, self.log._lock)
+        self.vault = Vault()
         self.scout = Scout(cfg, self.router, self.keys, self.approvals, self.memory, self.hub,
                            self.log)
         self.agent = Agent(self.log, self.router, self.memory, self.files,
@@ -521,6 +523,62 @@ class Daemon:
                       "cloud_snippets": self.cfg.allow_cloud_snippets},
             "leetcode": self.cfg.leetcode_username,
         }})
+
+    # ---- profile and vault (local files under ~/.buddy, never sent to a model) ----
+
+    async def _m_profile_get(self, params, send, reader) -> None:
+        from buddy import profile as prof
+
+        projects = self.memory.projects()
+        await send({"type": "profile", "profile": prof.load(),
+                    "auto": {"stack": prof.auto_stack(projects),
+                             "projects": prof.auto_projects(projects),
+                             "leetcode": self.cfg.leetcode_username}})
+
+    async def _m_profile_save(self, params, send, reader) -> None:
+        from buddy import profile as prof
+
+        p = prof.save(params.get("profile") or {})
+        self.log.emit("system", "profile updated", trigger="you")
+        await send({"type": "profile", "profile": p})
+
+    async def _vault_op(self, send, fn, *args) -> None:
+        from buddy.vault import VaultError
+
+        try:
+            await send(await asyncio.to_thread(fn, *args))
+        except (VaultError, OSError) as e:
+            await send({"type": "error", "message": str(e)})
+
+    async def _m_vault_list(self, params, send, reader) -> None:
+        await self._vault_op(send, lambda: {"type": "vault", **self.vault.list()})
+
+    async def _m_vault_add(self, params, send, reader) -> None:
+        paths = [str(p) for p in (params.get("paths") or [])]
+
+        def go():
+            added = self.vault.add(paths, str(params.get("category") or "Other"))
+            self.log.emit("file_write", f"vault: added {len(added)} file(s) to "
+                          f"{added[0]['category'] if added else '-'}", trigger="you")
+            return {"type": "vault_added", "added": added}
+
+        await self._vault_op(send, go)
+
+    async def _m_vault_update(self, params, send, reader) -> None:
+        await self._vault_op(send, lambda: {"type": "vault_item", "item": self.vault.update(
+            str(params.get("id", "")), params.get("changes") or {})})
+
+    async def _m_vault_remove(self, params, send, reader) -> None:
+        def go():
+            it = self.vault.remove(str(params.get("id", "")))
+            self.log.emit("file_write", "vault: moved a file to vault/.trash", trigger="you")
+            return {"type": "vault_removed", "id": it["id"]}
+
+        await self._vault_op(send, go)
+
+    async def _m_vault_path(self, params, send, reader) -> None:
+        await self._vault_op(send, lambda: {"type": "vault_path",
+                                            "path": str(self.vault.path(str(params.get("id", ""))))})
 
     async def _m_google_logout(self, params, send, reader) -> None:
         """Forget the saved Google sign-in on this laptop (the token in the keyring)."""
