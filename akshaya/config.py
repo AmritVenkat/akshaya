@@ -104,6 +104,11 @@ lightning = true
 # Lock the encrypted vault after this many minutes without use
 auto_lock_minutes = 10
 
+[memory]
+# Learn lasting facts about you (goals, skills, likes) from your chats, on the local model.
+# See and remove them with: akshaya memory
+learn = true
+
 [tools]
 # Chat may search the web (your Tavily/Brave keys) when a question needs fresh facts.
 # Never in local-only mode, and never when your files are part of the question.
@@ -214,6 +219,7 @@ class Config:
     robot_lightning: bool = True
     vault_auto_lock: float = 10.0
     web_search: bool = True
+    memory_learn: bool = True
     raw: dict = field(default_factory=dict)
 
 
@@ -325,6 +331,7 @@ def load() -> Config:
         robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),
+        memory_learn=bool(raw.get("memory", {}).get("learn", True)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

@@ -554,9 +554,13 @@ def memory_cmd(action: str, args: list[str]) -> int:
         table.add_column("id", justify="right")
         table.add_column("kind")
         table.add_column("fact")
+        table.add_column("from", style="dim")
         for f in msg["facts"]:
-            table.add_row(str(f["id"]), f["kind"], f["text"])
+            table.add_row(str(f["id"]), f["kind"], f["text"],
+                          "learned" if f.get("source") == "auto" else f.get("source", "you"))
         console.print(table)
+        if any(f.get("source") == "auto" for f in msg["facts"]):
+            console.print("[dim]'learned' = picked up from your chats. Wrong? akshaya memory remove <id>[/]")
     if msg["summaries"] and action in ("list", "forget_summary"):
         console.print("\n[bold]Recent chat notes[/] [dim](akshaya memory forget-summary <id>)[/]")
         from datetime import datetime as _dt

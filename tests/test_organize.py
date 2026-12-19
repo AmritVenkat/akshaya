@@ -174,3 +174,33 @@ def test_chat_web_search_puts_results_in_data_block(monkeypatch):
     asyncio.run(agent.chat([{"role": "user", "content": "latest news about the monsoon"}], "you", send))
     assert seen == []
     log.close()
+
+
+# ---- long-term memory -------------------------------------------------------------------
+
+def test_learn_keeps_lasting_facts_from_user_messages():
+    import json as _json
+
+    facts = _json.dumps([{"kind": "goal", "text": "Wants to win a hackathon before March"},
+                         {"kind": "profile", "text": "Third-year CSE student"},
+                         {"kind": "password", "text": "hunter2 is the wifi password"},
+                         {"kind": "skill", "text": "x"}])
+    cfg, log, ks, router, mem, ap, hub, model = setup()
+
+    async def fake_stream(task, msgs, emit, info=None):
+        assert task == "private"                                   # learning stays local
+        yield facts
+
+    router.stream = fake_stream
+    agent = Agent(log, router, mem)
+    turns = [{"role": "user", "content": "I'm a third-year CSE student and I want to win a hackathon before March"},
+             {"role": "assistant", "content": "Nice!"}]
+
+    async def emit(*a, **k):
+        return None
+
+    saved = asyncio.run(agent.learn(turns, emit))
+    got = {(f["kind"], f["source"]) for f in mem.facts()}
+    assert len(saved) == 2 and got == {("goal", "auto"), ("profile", "auto")}
+    assert asyncio.run(agent.learn(turns, emit)) == []             # no duplicates
+    log.close()

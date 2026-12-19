@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -99,6 +100,21 @@ class Memory:
         with self._lock:
             rows = self._db.execute(sql + " ORDER BY kind, id", args).fetchall()
         return [dict(r) for r in rows]
+
+    def similar_fact(self, text: str) -> dict | None:
+        """An existing fact that says nearly the same thing (word overlap), if any."""
+        words = set(re.findall(r"[a-z0-9]+", text.lower()))
+        if not words:
+            return None
+        for f in self.facts():
+            fw = set(re.findall(r"[a-z0-9]+", f["text"].lower()))
+            if fw and len(words & fw) / len(words | fw) >= 0.6:
+                return f
+        return None
+
+    def auto_count(self) -> int:
+        with self._lock:
+            return self._db.execute("SELECT COUNT(*) FROM facts WHERE source='auto'").fetchone()[0]
 
     def edit_fact(self, fact_id: int, text: str) -> bool:
         with self._lock, self._db:

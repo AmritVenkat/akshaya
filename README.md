@@ -144,6 +144,12 @@ akshaya files index                             # only changed files after the f
 akshaya files search "where is the auth code"
 ```
 
+Akshaya also **learns on its own**: when a chat ends it picks up to 5 lasting facts from what
+*you* said (who you are, goals, skills, likes, routines; never passwords, numbers or text
+quoted from files, mail or the web), on the local model, and skips near-duplicates. They show
+as "learned" in `akshaya memory`; remove any with `akshaya memory remove <id>`, or turn it off
+with `[memory] learn = false`. Chats that used your files or accounts are not learned from.
+
 In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
 that repo, and "where/which file" questions search your files. File contents keep the
 request on the local model unless `[files] allow_cloud_snippets = true`. When a chat ends,
