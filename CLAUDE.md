@@ -10,7 +10,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - `buddy/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
 - `buddy/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval); `buddy/hub.py` caching + events; `cli_connectors.py` views.
 - `buddy/approvals.py` cards + decisions; `actions.py` plan/execute after Yes; `scout.py` hackathon pipeline; `search.py` Tavily/Brave; `phone.py` ntfy Yes/No buttons; scheduler lives in `daemon.py`.
-- `buddy/robot/` Qt floating robot (`face.py` drawing + springs, `app.py` window/menu/daemon link); `voice.py` push-to-talk faster-whisper; `cli_robot.py` robot/timer/voice/autostart. Timers, focus, keep-awake, `robot_state`, `capture` live in `daemon.py`. Extras: `.[robot]`, `.[voice]`.
+- `buddy/robot/` Qt floating robot (`face.py` drawing + springs, `app.py` window/daemon link, `chip.py` live status chip + popover menu + `humanize()`, `panel.py` + `ui/` the Buddy window in QtWebEngine: page reaches the daemon only via `Bridge` and its `ALLOWED` methods, untrusted text goes in with `textContent` or the escaping `md()`); `voice.py` push-to-talk faster-whisper; `cli_robot.py` robot/timer/voice/autostart. Timers, focus, keep-awake, `robot_state`, `capture` live in `daemon.py`. Extras: `.[robot]`, `.[voice]`.
 - `buddy/untrusted.py` `esc`/`attr` for anything inside `<data>`; `doctor.py` setup checks; `install.ps1` one-command install; `docs/ARCHITECTURE.md` diagram.
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
 - Runtime data lives in `~/.buddy` (override with `BUDDY_HOME`; tests do).

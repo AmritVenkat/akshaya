@@ -207,17 +207,35 @@ buddy timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 buddy voice test                   # 5 s mic check: shows what Whisper heard
 ```
 
-Click Buddy for the menu (chat, voice, timer / focus, inbox, brief, quick capture,
-privacy, live log, hide for an hour); drag him anywhere and he remembers the spot. He is
-only a face for the daemon, so closing him stops nothing.
+Click Buddy for the menu: Chat, Inbox, Today, Activity, Focus 25 min, Talk to Buddy, Quick
+note, Local only, Hide for an hour. The header line says what he is doing right now. Drag him
+anywhere and he remembers the spot. He is only a face for the daemon, so closing him stops
+nothing.
 
-His mood comes from the daemon: **idle** (blinks, glances around), **listening** (antenna
-perks up), **thinking** (squints, gear spins), **working** (tapping), **needs you** (waves,
-red badge = cards waiting), **happy** (hops after a Yes or a finished timer), **worried**
-(something due within a day or an error), **asleep** (night hours, focus mode, or daemon
-off). Motion uses damped springs so moods blend without jumps; with Windows "Show
-animations" off he stops hopping, waving and breathing and shows moods by face only.
-He redraws at 30 fps while moving and drops to 6-12 fps at rest.
+**While he works you can see it.** A glowing ring orbits him, his eyes scan, and a small chip
+next to him says the current step in plain words with a seconds counter ("Searching the web:
+hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades out when the
+work ends. Click the chip to see every step.
+
+**The Buddy window** replaces reading output in a terminal (`buddy robot`, then any menu item):
+
+| Tab | What it shows |
+|---|---|
+| Activity | Every step Buddy takes, live, grouped by request; "Problems" shows only failures |
+| Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
+| Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
+| Today | Calendar, tasks, important mail, LeetCode streak and pick, GitHub CI and PRs |
+
+The page only talks to the daemon through a fixed list of read and decide methods; links
+open in your normal browser, and nothing from the web is loaded into the window.
+
+His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
+**thinking** / **working** (orbit ring, scanning eyes), **needs you** (amber eyes, badge =
+cards waiting), **happy** (hops after a Yes or a finished timer), **worried** (something due
+within a day or an error), **asleep** (night hours, focus mode, or daemon off). Motion uses
+damped springs so moods blend without jumps; with Windows "Show animations" off he keeps
+still and shows moods by color and face only. He redraws at 30 fps while moving and drops
+to 6-12 fps at rest.
 
 Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Buddy answers in a
 speech bubble. Hold **Ctrl+Alt+D** to dictate: the cleaned text is typed into whatever app

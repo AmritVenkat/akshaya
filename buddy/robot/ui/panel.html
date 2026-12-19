@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file: qrc:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' file:; connect-src 'none'">
+<title>Buddy</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<aside class="side">
+  <div class="me">
+    <div class="orb" id="orb"><span class="eye"></span><span class="eye"></span></div>
+    <div class="me-text">
+      <div class="me-name">Buddy</div>
+      <div class="me-status" id="meStatus">Connecting…</div>
+    </div>
+  </div>
+
+  <nav class="nav" role="tablist">
+    <button class="tab" data-tab="activity" role="tab"><i>&#xE81C;</i><span>Activity</span></button>
+    <button class="tab" data-tab="chat" role="tab"><i>&#xE8BD;</i><span>Chat</span></button>
+    <button class="tab" data-tab="inbox" role="tab"><i>&#xE715;</i><span>Inbox</span><b class="count" id="inboxCount" hidden></b></button>
+    <button class="tab" data-tab="today" role="tab"><i>&#xE787;</i><span>Today</span></button>
+  </nav>
+
+  <div class="side-foot">
+    <button class="quiet" id="focusBtn"><i>&#xE916;</i><span>Focus 25 min</span></button>
+    <label class="switch"><input type="checkbox" id="privacy"><span class="track"></span><span>Local only</span></label>
+  </div>
+</aside>
+
+<main>
+  <!-- Activity -->
+  <section class="view" id="view-activity">
+    <header class="head">
+      <h1>Activity</h1>
+      <p class="sub">Every step Buddy takes, as it happens.</p>
+      <div class="head-actions">
+        <button class="chip" data-filter="all" aria-pressed="true">All</button>
+        <button class="chip" data-filter="error" aria-pressed="false">Problems</button>
+      </div>
+    </header>
+    <div class="live" id="live" hidden>
+      <div class="live-bar"></div>
+      <div class="live-text"><span id="liveText"></span><span class="secs" id="liveSecs"></span></div>
+    </div>
+    <div class="scroll" id="feed"></div>
+  </section>
+
+  <!-- Chat -->
+  <section class="view" id="view-chat">
+    <header class="head">
+      <h1>Chat</h1>
+      <p class="sub">Mail and file questions stay on this laptop.</p>
+      <div class="head-actions"><button class="chip" id="newChat"><i>&#xE710;</i>New chat</button></div>
+    </header>
+    <div class="scroll" id="thread">
+      <div class="empty" id="chatEmpty">
+        <p>Ask anything. Try one of these:</p>
+        <div class="suggest">
+          <button class="pill">What's on my plate today?</button>
+          <button class="pill">What's left in my projects?</button>
+          <button class="pill">Give me a LeetCode problem for today</button>
+          <button class="pill">Remind me to submit the essay on Friday</button>
+        </div>
+      </div>
+    </div>
+    <form class="composer" id="composer">
+      <textarea id="input" rows="1" placeholder="Message Buddy" aria-label="Message Buddy"></textarea>
+      <button class="send" id="send" type="submit" aria-label="Send"><i>&#xE724;</i></button>
+    </form>
+  </section>
+
+  <!-- Inbox -->
+  <section class="view" id="view-inbox">
+    <header class="head">
+      <h1>Inbox</h1>
+      <p class="sub">Nothing is added to your accounts until you say yes.</p>
+      <div class="head-actions"><button class="chip" id="scoutBtn"><i>&#xE721;</i>Find hackathons</button></div>
+    </header>
+    <div class="scroll" id="cards"></div>
+  </section>
+
+  <!-- Today -->
+  <section class="view" id="view-today">
+    <header class="head">
+      <h1 id="todayTitle">Today</h1>
+      <p class="sub" id="todaySub"></p>
+      <div class="head-actions"><button class="chip" id="refreshToday"><i>&#xE72C;</i>Refresh</button></div>
+    </header>
+    <div class="scroll" id="today"></div>
+  </section>
+</main>
+
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

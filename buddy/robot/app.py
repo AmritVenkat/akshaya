@@ -6,24 +6,25 @@ It is only a UI: every action goes to the daemon, so closing the robot cancels n
 from __future__ import annotations
 
 import asyncio
+import collections
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
 
 from PySide6.QtCore import QObject, QPoint, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QInputDialog, QLabel, QLineEdit, QMenu, QSpinBox,
-                               QSystemTrayIcon, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSystemTrayIcon,
+                               QVBoxLayout, QWidget)
 
 from buddy import client, config
+from buddy.robot.chip import MenuItem, Popover, StatusChip, humanize
 from buddy.robot.face import FaceState, reduced_motion_enabled
 
-W, H = 130, 165
-TRANSIENT = {"thinking": 60.0, "working": 30.0, "happy": 2.5, "worried": 4.0}
+W, H = 140, 140
+TRANSIENT = {"happy": 2.5, "worried": 4.0}
+STREAMING = {"chunk", "event", "heartbeat"}  # messages that are followed by more
 
 
 # ---- daemon link (asyncio in a worker thread) ---------------------------------
@@ -48,7 +49,7 @@ class DaemonLink(QThread):
     async def _watch(self) -> None:
         while True:
             try:
-                async for m in client.stream("watch", {"backlog": 0}):
+                async for m in client.stream("watch", {"backlog": 40}):
                     if m.get("type") == "event":
                         self.event.emit(m["event"])
             except Exception:
@@ -70,6 +71,24 @@ class DaemonLink(QThread):
                 was = ok
             await asyncio.sleep(3 if ok else 6)
 
+    def _spawn(self, coro) -> None:
+        """Run coro on the link's loop and keep a strong ref until it ends.
+
+        asyncio holds tasks only weakly: a request waiting on its socket was being
+        garbage-collected mid-read (any big allocation, such as importing the Google
+        libraries, could trigger it), so its reply never arrived.
+        """
+        if not self.loop:
+            coro.close()
+            return
+
+        def start():
+            task = self.loop.create_task(coro)
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+        self.loop.call_soon_threadsafe(start)
+
     def call(self, method: str, params: dict | None = None, cb=None) -> None:
         async def go():
             try:
@@ -79,8 +98,23 @@ class DaemonLink(QThread):
             if cb:
                 self.deliver.emit(cb, res)
 
-        if self.loop:
-            asyncio.run_coroutine_threadsafe(go(), self.loop)
+        self._spawn(go())
+
+    def request(self, method: str, params: dict, on_msg) -> None:
+        """Every message of a (possibly streaming) daemon call, delivered on the GUI thread."""
+        async def go():
+            gen = client.stream(method, params)
+            try:
+                async for m in gen:
+                    self.deliver.emit(on_msg, m)
+                    if m.get("type") not in STREAMING:
+                        break
+            except Exception as e:
+                self.deliver.emit(on_msg, {"type": "error", "message": str(e)})
+            finally:
+                await gen.aclose()
+
+        self._spawn(go())
 
     def chat(self, text: str, on_chunk, on_done) -> None:
         async def go():
@@ -97,8 +131,7 @@ class DaemonLink(QThread):
             except Exception as e:
                 self.deliver.emit(on_done, {"type": "error", "message": str(e)})
 
-        if self.loop:
-            asyncio.run_coroutine_threadsafe(go(), self.loop)
+        self._spawn(go())
 
 
 # ---- speech bubble ------------------------------------------------------------
@@ -112,7 +145,7 @@ class Bubble(QWidget):
         self.label = QLabel(self)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.label.setStyleSheet("color:#E2E8F0; font: 10pt 'Segoe UI';")
+        self.label.setStyleSheet("color:#E6EAF7; font: 10pt 'Segoe UI Variable Text';")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 16)
         lay.addWidget(self.label)
@@ -132,50 +165,19 @@ class Bubble(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -9)
-        p.setPen(QColor(51, 65, 85))
-        p.setBrush(QColor(15, 23, 42, 240))
-        p.drawRoundedRect(r, 14, 14)
-        p.drawPolygon([QPoint(int(r.right()) - 46, int(r.bottom())),
-                       QPoint(int(r.right()) - 30, int(r.bottom())),
-                       QPoint(int(r.right()) - 34, int(r.bottom()) + 8)])
+        p.setPen(QPen(QColor(255, 255, 255, 22), 1))
+        p.setBrush(QColor(20, 25, 45, 245))
+        p.drawRoundedRect(r, 16, 16)
+        p.setPen(Qt.NoPen)
+        p.drawPolygon([QPoint(int(r.right()) - 46, int(r.bottom()) - 1),
+                       QPoint(int(r.right()) - 30, int(r.bottom()) - 1),
+                       QPoint(int(r.right()) - 36, int(r.bottom()) + 7)])
 
     def mousePressEvent(self, e):
         self.hide()
 
 
-# ---- timer dialog ---------------------------------------------------------------
-
-class TimerDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.WindowStaysOnTopHint)
-        self.setWindowTitle("Buddy · Timer / Focus")
-        self.minutes = QSpinBox(minimum=1, maximum=600, value=25, suffix=" min")
-        self.what = QLineEdit(placeholderText="What are you working on?")
-        self.focus = QCheckBox("Focus mode (mute Buddy's notifications)", checked=True)
-        form = QFormLayout(self)
-        form.addRow("Duration", self.minutes)
-        form.addRow("Working on", self.what)
-        form.addRow(self.focus)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        form.addRow(bb)
-
-
 # ---- helpers ----------------------------------------------------------------------
-
-def open_terminal(args: str) -> None:
-    """Open a new terminal running `buddy <args>`."""
-    shim = config.home() / "bin" / "buddy.cmd"
-    exe = str(shim) if shim.exists() else f'"{sys.executable}" -m buddy'
-    cmd = f"& '{exe}' {args}" if shim.exists() else f"{exe} {args}"
-    if shutil.which("wt"):
-        subprocess.Popen(["wt", "-w", "0", "nt", "--title", f"Buddy {args}", "powershell",
-                          "-NoExit", "-Command", cmd])
-    else:
-        subprocess.Popen(["powershell", "-NoExit", "-Command", cmd],
-                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
-
 
 def _pos_file():
     return config.home() / "robot.json"
@@ -189,8 +191,15 @@ class Robot(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(W, H)
         self.setToolTip("Buddy · click for menu, drag to move")
-        self.face = FaceState(reduced_motion=reduced_motion_enabled())
+        reduced = reduced_motion_enabled()
+        self.face = FaceState(reduced_motion=reduced)
         self.bubble = Bubble()
+        self.chip = StatusChip()
+        self.chip.reduced = reduced
+        self.chip.clicked.connect(lambda: self.open_panel("activity"))
+        self.events: collections.deque = collections.deque(maxlen=300)
+        self.panel = None
+        self._seen: set = set()
         self.state: dict = {}
         self.online = False
         self.voice_state = "idle"
@@ -230,6 +239,29 @@ class Robot(QWidget):
             self.link.loop.call_soon_threadsafe(self.link.loop.stop)
         self.link.wait(2000)
 
+    # ---- app window -------------------------------------------------------------
+
+    def open_panel(self, tab: str = "activity") -> None:
+        if self.panel is None:
+            try:
+                from buddy.robot.panel import Panel
+            except ImportError as e:
+                self.say(f"The app window needs Qt WebEngine: {e}", 8)
+                return
+            self.panel = Panel(self.link, lambda: list(self.events), self.tray.icon())
+            QTimer.singleShot(400, lambda: self.panel.push_state(self._panel_state()))
+            QTimer.singleShot(300, lambda: self.panel.show_tab(tab))
+        else:
+            self.panel.push_state(self._panel_state())
+        self.panel.show_tab(tab)
+
+    def _panel_state(self) -> dict:
+        return {**self.state, "offline": not self.online}
+
+    def moveEvent(self, e):
+        self.chip.place(self.frameGeometry())
+        super().moveEvent(e)
+
     # ---- placement -----------------------------------------------------------
 
     def _restore_pos(self) -> None:
@@ -260,6 +292,9 @@ class Robot(QWidget):
             return "thinking"
         if self.transient and now < self.transient[1]:
             return self.transient[0]
+        if self.chip.isVisible() and self.chip.state == "busy":
+            return "working" if self._last_type in ("tool_call", "tool_result", "file_read",
+                                                    "file_write") else "thinking"
         if not self.online:
             return "asleep"
         if self.state.get("night") or self.state.get("focus"):
@@ -273,15 +308,27 @@ class Robot(QWidget):
     def flash(self, mood: str, seconds: float | None = None) -> None:
         self.transient = (mood, time.time() + (seconds or TRANSIENT.get(mood, 3)))
 
+    _last_type = ""
+
     def on_event(self, ev: dict) -> None:
+        key = (ev.get("ts"), ev.get("type"), ev.get("summary"))
+        if key in self._seen:      # the watch backlog repeats after a reconnect
+            return
+        self._seen.add(key)
+        if len(self._seen) > 2000:
+            self._seen.clear()
+        ev["human"] = humanize(ev)
+        self.events.append(ev)
+        if self.panel is not None:
+            self.panel.push_event(ev)
         t, d = ev.get("type"), ev.get("data") or {}
-        if t in ("user_input", "plan"):
-            self.flash("thinking")
-        elif t == "tool_call":
-            self.flash("working")
-        elif t in ("model_call", "tool_result") and self.transient and \
-                self.transient[0] in ("thinking", "working"):
-            self.transient = None
+        fresh = ev.get("ts", "") >= time.strftime("%Y-%m-%dT%H:%M:%S",
+                                                   time.localtime(time.time() - 10))
+        if not fresh:              # backlog: show in the window, don't animate the robot
+            return
+        self.chip.place(self.frameGeometry())
+        self.chip.on_event(ev)
+        self._last_type = t
         if t == "approval_requested":
             self.state["pending"] = self.state.get("pending", 0) + 1
         if t == "error" or ev.get("ok") is False and t != "tool_result":
@@ -298,10 +345,14 @@ class Robot(QWidget):
 
     def on_state(self, st: dict) -> None:
         self.state = st
+        if self.panel is not None and self.panel.isVisible():
+            self.panel.push_state(self._panel_state())
 
     def on_online(self, ok: bool) -> None:
         self.online = ok
         self.face.offline = not ok
+        if self.panel is not None:
+            self.panel.push_state(self._panel_state())
         self.setToolTip("Buddy · click for menu" if ok else
                         "Buddy's daemon isn't running · click → Start daemon")
 
@@ -338,7 +389,7 @@ class Robot(QWidget):
             self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._moved = False
         elif e.button() == Qt.RightButton:
-            self.menu().popup(QCursor.pos())
+            self.show_menu()
 
     def mouseMoveEvent(self, e):
         if self._drag is not None and e.buttons() & Qt.LeftButton:
@@ -354,54 +405,67 @@ class Robot(QWidget):
             if self._moved:
                 self._save_pos()
             else:
-                self.menu().popup(QCursor.pos())
+                self.show_menu()
             self._drag = None
 
     # ---- menu ----------------------------------------------------------------
 
-    def menu(self) -> QMenu:
-        m = QMenu(self)
-        m.setStyleSheet("QMenu{background:#0F172A;color:#E2E8F0;border:1px solid #334155;"
-                        "padding:4px;font:10pt 'Segoe UI'} QMenu::item{padding:6px 18px;"
-                        "border-radius:6px} QMenu::item:selected{background:#1E293B}"
-                        "QMenu::separator{height:1px;background:#334155;margin:4px 8px}")
-        if not self.online:
-            m.addAction("▶  Start Buddy's daemon", self.start_daemon)
-            m.addSeparator()
-        m.addAction("💬  Chat", lambda: open_terminal("chat"))
-        hk = config.load().ask_hotkey
-        m.addAction(f"🎙  Voice (hold {hk})", lambda: self.say(
-            f"Hold {hk} and speak, release to send. {config.load().dictate_hotkey} types what "
-            "you say into any app.", 8) if self.voice else self.say(
-            "Voice is off. Install it: pip install -e \".[voice]\"", 8))
+    def show_menu(self) -> None:
+        pending = int(self.state.get("pending") or 0)
         timer = self.state.get("timer")
-        if timer:
-            m.addAction(f"⏹  Stop timer ({timer['label']})",
-                        lambda: self.link.call("timer", {"action": "stop"}))
-        else:
-            m.addAction("⏱  Timer / Focus…", self.timer_dialog)
-        pending = self.state.get("pending") or 0
-        m.addAction(f"📬  Inbox ({pending})" if pending else "📬  Inbox", lambda: open_terminal("inbox"))
-        m.addAction("☀️  Brief", lambda: open_terminal("brief"))
-        m.addAction("✏️  Quick capture…", self.capture)
-        m.addSeparator()
         priv = bool(self.state.get("privacy"))
-        m.addAction("🔓  Privacy mode off" if priv else "🔒  Privacy mode on",
-                    lambda: self.link.call("privacy", {"on": not priv}))
-        m.addAction("📜  Live log", lambda: open_terminal("watch"))
-        m.addAction("🙈  Hide for 1 hour", self.snooze)
-        m.addAction("✖  Quit robot", QApplication.quit)
-        return m
+        cfg = config.load()
+        if not self.online:
+            status = "Daemon not running"
+        elif self.chip.isVisible() and self.chip.state == "busy":
+            status = self.chip.text
+        elif timer:
+            status = f"Focus: {timer['label']} · {self.face.timer_text} left"
+        elif pending:
+            status = f"{pending} waiting for your yes or no"
+        else:
+            status = "Ready" + (" · local only" if priv else "")
+        top = [MenuItem("\uE768", "Start Buddy", self.start_daemon, accent=True)] \
+            if not self.online else []
+        main = [
+            MenuItem("\uE8BD", "Chat", lambda: self.open_panel("chat")),
+            MenuItem("\uE715", "Inbox", lambda: self.open_panel("inbox"),
+                     hint=str(pending) if pending else ""),
+            MenuItem("\uE787", "Today", lambda: self.open_panel("today")),
+            MenuItem("\uE81C", "Activity", lambda: self.open_panel("activity")),
+        ]
+        tools = [
+            (MenuItem("\uE71A", "Stop focus", lambda: self.link.call("timer", {"action": "stop"}),
+                      hint=self.face.timer_text) if timer else
+             MenuItem("\uE916", "Focus 25 min", lambda: self._focus(25), hint="mutes alerts")),
+            MenuItem("\uE720", "Talk to Buddy", self._voice_help,
+                     hint=cfg.ask_hotkey.replace("ctrl", "Ctrl").replace("alt", "Alt")
+                     .replace("space", "Space")),
+            MenuItem("\uE70F", "Quick note", self.capture),
+        ]
+        more = [
+            MenuItem("\uE785" if priv else "\uE72E",
+                     "Use cloud models again" if priv else "Local only",
+                     lambda: self.link.call("privacy", {"on": not priv})),
+            MenuItem("\uED1A", "Hide for an hour", self.snooze),
+            MenuItem("\uE7E8", "Quit robot", QApplication.quit),
+        ]
+        self._menu = Popover("Buddy", status, [top, main, tools, more], self.face.reduced_motion)
+        self._menu.popup_near(self.frameGeometry())
 
-    def timer_dialog(self) -> None:
-        d = TimerDialog(self)
-        if d.exec():
-            self.link.call("timer", {"action": "start", "minutes": d.minutes.value(),
-                                     "label": d.what.text(), "focus": d.focus.isChecked(),
-                                     "by": "robot"},
-                           lambda r: self.say(f"⏱ {d.minutes.value()} min: "
-                                              f"{d.what.text() or 'focus'}. You've got this.", 4)
-                           if r.get("type") == "timer" else self.say(r.get("message", "error")))
+    def _focus(self, minutes: int) -> None:
+        self.link.call("timer", {"action": "start", "minutes": minutes, "label": "Focus",
+                                 "focus": True, "by": "robot"},
+                       lambda r: self.say(f"Focus for {minutes} min. Alerts are muted.", 4)
+                       if r.get("type") == "timer" else self.say(r.get("message", "error")))
+
+    def _voice_help(self) -> None:
+        cfg = config.load()
+        if self.voice:
+            self.say(f"Hold {cfg.ask_hotkey} and talk, let go to send. Hold "
+                     f"{cfg.dictate_hotkey} to type what you say into any app.", 8)
+        else:
+            self.say('Voice is off. Install it: pip install -e ".[voice]"', 8)
 
     def capture(self) -> None:
         text, ok = QInputDialog.getText(self, "Buddy · Quick capture",
@@ -413,6 +477,7 @@ class Robot(QWidget):
     def snooze(self) -> None:
         self.hide()
         self.bubble.hide()
+        self.chip.hide()
         QTimer.singleShot(3600 * 1000, self.show)
 
     def start_daemon(self) -> None:
@@ -435,6 +500,7 @@ class Robot(QWidget):
         tray.activated.connect(lambda r: (self.show(), self.raise_()))
         menu = QMenu()
         menu.addAction("Show robot", lambda: (self.show(), self.raise_()))
+        menu.addAction("Open Buddy", lambda: self.open_panel("activity"))
         menu.addAction("Quit robot", QApplication.quit)
         tray.setContextMenu(menu)
         tray.show()
@@ -505,9 +571,14 @@ def main(with_voice: bool = True) -> int:
             pass
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    app.setFont(QFont("Segoe UI", 9))
+    app.setFont(QFont("Segoe UI Variable Text", 9))
+    app.setStyleSheet("QInputDialog, QMessageBox{background:#12172A;color:#E6EAF7}"
+                      "QLineEdit{background:#1A2139;color:#E6EAF7;border:1px solid #2C3556;"
+                      "border-radius:8px;padding:6px 8px}"
+                      "QPushButton{background:#222A46;color:#E6EAF7;border:0;border-radius:8px;"
+                      "padding:6px 14px} QLabel{color:#E6EAF7}")
     r = Robot(with_voice=with_voice)
     app.aboutToQuit.connect(r.shutdown)
     r.show()
-    r.say("Hi! I'm Buddy. Click me for the menu, drag me anywhere.", 6)
+    r.say("Hi! Click me for the menu. Drag me anywhere.", 5)
     return app.exec()

@@ -29,5 +29,8 @@ buddy = "buddy.cli:main"
 [tool.setuptools.packages.find]
 include = ["buddy*"]
 
+[tool.setuptools.package-data]
+buddy = ["robot/ui/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,13 +1,17 @@
 """Buddy's look and motion, drawn with QPainter (vector, sharp at any size, no image files).
 
+A glass "pebble" with glowing pill eyes. Mood shows in the eyes and the colour of the glow.
+While Buddy works, an aurora ring orbits the pebble: the one loud thing, so you can tell at
+a glance that it is busy.
+
 Motion rules (Emil Kowalski's animation philosophy, adapted to a desktop mascot):
   * a mood change is a state change: every part springs toward its new target, so a mood
     can change mid-transition without jumping (springs keep velocity, keyframes restart)
-  * one-shot reactions (happy bounce, wave) are springs with low bounce (~0.15)
-  * constant motion (thinking gear) is linear; blinks are fast (~70ms close, 120ms open)
-  * idle stays quiet: breathing is 1.5px, blinks every 3-7s, a glance every 9-16s
-  * reduced motion (Windows "Show animations" off): no bounce, wave, tapping, breathing or
-    glances; moods still read through eyes, mouth and colour
+  * one-shot reactions (happy hop, needs-you nudge) are springs with low bounce
+  * constant motion (orbit ring, scanning eyes) is linear
+  * idle stays quiet: 1.5px breathing, blinks every 3-7s, a glance every 9-16s
+  * reduced motion (Windows "Show animations" off): no hop, orbit, scan, breathing or
+    glances; busy shows as a static ring, moods read through eyes and colour
 """
 
 from __future__ import annotations
@@ -17,28 +21,29 @@ import random
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QRadialGradient)
 
 MOODS = ("idle", "listening", "thinking", "working", "needs_you", "happy", "worried", "asleep")
 
-# antenna ball colour per mood
+MINT, SKY, VIOLET = "#7CF5D0", "#6AA8FF", "#B49CFF"
 GLOW = {
-    "idle": "#5EEAD4", "listening": "#38BDF8", "thinking": "#FBBF24", "working": "#60A5FA",
-    "needs_you": "#C084FC", "happy": "#4ADE80", "worried": "#FB923C", "asleep": "#64748B",
+    "idle": MINT, "listening": SKY, "thinking": VIOLET, "working": SKY,
+    "needs_you": "#FFB65C", "happy": "#8BF59A", "worried": "#FF8A7A", "asleep": "#5B6683",
 }
 
-# target pose per mood
+# target pose per mood: eye openness, eye width, look x, look y, tilt (deg, worried)
 POSE = {
-    #             eye  smile  look_x look_y ant_len ant_ang brow
-    "idle":      (1.00, 0.30,  0.0,   0.0,   1.00,   0.0,  0.0),
-    "listening": (1.15, 0.15,  0.0,  -0.3,   1.35,   0.0,  0.2),
-    "thinking":  (0.45, 0.00, -0.6,  -0.7,   1.05,  -8.0,  0.3),
-    "working":   (0.80, 0.10,  0.2,   0.8,   1.00,   4.0,  0.0),
-    "needs_you": (1.05, 0.45,  0.0,   0.0,   1.10,   0.0,  0.2),
-    "happy":     (1.00, 1.00,  0.0,   0.0,   1.15,   0.0,  0.0),
-    "worried":   (0.90, -0.55, 0.0,   0.2,   0.95,   6.0, -1.0),
-    "asleep":    (0.00, 0.10,  0.0,   0.3,   0.80,  18.0,  0.0),
+    "idle":      (1.00, 1.00,  0.0,  0.0,  0.0),
+    "listening": (1.15, 1.05,  0.0, -0.2,  0.0),
+    "thinking":  (0.55, 1.10, -0.5, -0.6,  0.0),
+    "working":   (0.60, 1.10,  0.0,  0.3,  0.0),
+    "needs_you": (1.05, 1.00,  0.0,  0.0,  0.0),
+    "happy":     (1.00, 1.00,  0.0,  0.0,  0.0),
+    "worried":   (0.85, 0.95,  0.0,  0.3, 14.0),
+    "asleep":    (0.00, 1.00,  0.0,  0.4,  0.0),
 }
+BUSY = ("thinking", "working")
 
 
 class Spring:
@@ -59,6 +64,10 @@ class Spring:
         return abs(self.target - self.value) < 0.002 and abs(self.vel) < 0.01
 
 
+def _mix(a: QColor, b: QColor, t: float) -> QColor:
+    return QColor(*(int(x + (y - x) * t) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])))
+
+
 @dataclass
 class FaceState:
     mood: str = "idle"
@@ -74,16 +83,15 @@ class FaceState:
     glance_at: float = 9.0
     glance: tuple = (0.0, 0.0)
     glance_until: float = 0.0
-    wave_until: float = 0.0
-    next_wave: float = 0.0
+    nudge_at: float = 0.0
 
     def __post_init__(self):
-        e, s, lx, ly, al, aa, br = POSE["idle"]
+        e, w, lx, ly, tilt = POSE["idle"]
         self.springs = {
-            "eye": Spring(e), "smile": Spring(s), "look_x": Spring(lx, 120, 22),
-            "look_y": Spring(ly, 120, 22), "ant_len": Spring(al, 220, 14),  # perky antenna
-            "ant_ang": Spring(aa, 140, 18), "brow": Spring(br),
-            "bob": Spring(0.0, 260, 16), "wave": Spring(0.0, 200, 18), "tap": Spring(0.0, 400, 30),
+            "eye": Spring(e), "eye_w": Spring(w), "look_x": Spring(lx, 120, 22),
+            "look_y": Spring(ly, 120, 22), "tilt": Spring(tilt), "bob": Spring(0.0, 260, 16),
+            "busy": Spring(0.0, 90, 19),   # orbit ring presence, eases in and out
+            "squash": Spring(0.0, 300, 18),
         }
         self.glow = QColor(GLOW["idle"])
 
@@ -92,14 +100,12 @@ class FaceState:
     def set_mood(self, mood: str) -> None:
         if mood == self.mood:
             return
-        prev, self.mood = self.mood, mood
+        self.mood = mood
         if mood == "happy" and not self.reduced_motion:
-            self.springs["bob"].vel = -260.0  # hop: the spring brings it home with a little settle
+            self.springs["bob"].vel = -300.0   # hop
+            self.springs["squash"].vel = 6.0
         if mood == "needs_you":
-            self.wave_until = self.t + 1.6
-            self.next_wave = self.t + 9.0
-        if mood == "asleep" and prev != "asleep":
-            self.blink = 0.0
+            self.nudge_at = self.t + 0.2
 
     # ---- simulation ----------------------------------------------------
 
@@ -107,18 +113,19 @@ class FaceState:
         """Advance time. Returns True while something is visibly moving."""
         dt = min(dt, 0.05)
         self.t += dt
-        e, s, lx, ly, al, aa, br = POSE[self.mood]
+        e, w, lx, ly, tilt = POSE[self.mood]
         rm = self.reduced_motion
         sp = self.springs
 
-        # idle life: glances and blinks
         if self.mood in ("idle", "needs_you") and not rm:
             if self.t >= self.glance_at:
-                self.glance = (random.choice((-0.7, 0.7, -0.4, 0.5)), random.uniform(-0.3, 0.3))
+                self.glance = (random.choice((-0.8, 0.8, -0.5, 0.6)), random.uniform(-0.3, 0.3))
                 self.glance_until = self.t + random.uniform(0.9, 1.6)
                 self.glance_at = self.t + random.uniform(9, 16)
             if self.t < self.glance_until:
                 lx, ly = self.glance
+        if self.mood in BUSY and not rm:
+            lx = 0.75 * math.sin(self.t * 2.4)   # eyes scan while it grinds
         if self.mood != "asleep":
             if self.t >= self.blink_at:
                 self.blink_at = self.t + random.uniform(3, 7)
@@ -127,117 +134,98 @@ class FaceState:
             self.blink = (bt / 0.07 if bt < 0.07 else max(0.0, 1 - (bt - 0.07) / 0.12)
                           if bt < 0.19 else 0.0)
 
-        sp["eye"].target, sp["smile"].target, sp["brow"].target = e, s, br
-        sp["look_x"].target, sp["look_y"].target = lx, ly
-        sp["ant_len"].target, sp["ant_ang"].target = al, aa
-        if self.mood == "listening" and not rm:
-            sp["ant_ang"].target = 5 * math.sin(self.t * 9)  # little antenna wiggle
+        # needs you: a small nudge every few seconds, so a waiting card gets noticed
+        if self.mood == "needs_you" and not rm and self.t >= self.nudge_at:
+            sp["bob"].vel = -150.0
+            self.nudge_at = self.t + 6.0
 
-        # waving: a burst on entering needs_you, then every ~9s
-        if self.mood == "needs_you" and not rm:
-            if self.t >= self.next_wave:
-                self.wave_until = self.t + 1.6
-                self.next_wave = self.t + 9.0
-            sp["wave"].target = (0.5 + 0.5 * math.sin(self.t * 14)) if self.t < self.wave_until else 0
-        else:
-            sp["wave"].target = 0.0
-        sp["tap"].target = (0.5 + 0.5 * math.sin(self.t * 22)) if (self.mood == "working"
-                                                                     and not rm) else 0.0
-        sp["bob"].target = 0.0
-        for s_ in sp.values():
-            s_.step(dt)
+        sp["eye"].target, sp["eye_w"].target, sp["tilt"].target = e, w, tilt
+        sp["look_x"].target, sp["look_y"].target = lx, ly
+        sp["busy"].target = 1.0 if (self.mood in BUSY and not self.offline) else 0.0
+        sp["bob"].target = sp["squash"].target = 0.0
+        for s in sp.values():
+            s.step(dt)
 
         target = QColor(GLOW["asleep" if self.offline else self.mood])
-        self.glow = QColor(*(int(a + (b - a) * min(1, dt * 8)) for a, b in
-                             zip(self.glow.getRgb()[:3], target.getRgb()[:3])))
+        self.glow = _mix(self.glow, target, min(1.0, dt * 8))
 
-        moving = (not all(s_.settled for s_ in sp.values()) or self.blink > 0
-                  or self.mood in ("thinking", "working", "listening")
-                  or self.t < self.wave_until or self.t < self.glance_until + 0.5)
-        return moving
+        return (not all(s.settled for s in sp.values()) or self.blink > 0
+                or self.mood in BUSY or self.mood == "listening"
+                or self.t < self.glance_until + 0.5)
 
     # ---- drawing -------------------------------------------------------
 
     def paint(self, p: QPainter, w: float, h: float) -> None:
         p.setRenderHint(QPainter.Antialiasing)
         sp = self.springs
-        s = min(w / 120.0, h / 150.0)
+        s = min(w / 120.0, h / 128.0)
         p.save()
-        p.translate((w - 120 * s) / 2, (h - 150 * s) / 2)
+        p.translate((w - 120 * s) / 2, (h - 128 * s) / 2)
         p.scale(s, s)
-
         rm = self.reduced_motion
-        breathe = 0.0 if (rm or self.mood == "asleep") else 1.5 * math.sin(self.t * 2 * math.pi / 4)
-        if self.mood == "asleep" and not rm:
-            breathe = 1.0 * math.sin(self.t * 2 * math.pi / 6)
-        y0 = sp["bob"].value * 0.12 + breathe  # bob spring is in px*8 for stability
 
-        # shadow: shrinks as Buddy hops
-        lift = max(0.0, -sp["bob"].value * 0.12)
-        sh = max(0.55, 1 - lift / 30)
+        breathe = 0.0 if rm else (1.0 if self.mood == "asleep" else 1.5) * math.sin(
+            self.t * 2 * math.pi / (6 if self.mood == "asleep" else 4))
+        bob = sp["bob"].value * 0.1
+        cx, cy = 60.0, 60.0 + bob + breathe
+
+        # floor shadow: shrinks as Buddy lifts
+        k = max(0.5, 1 - max(0.0, -bob) / 26)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, int(55 * sh)))
-        p.drawEllipse(QPointF(60, 141), 30 * sh, 5 * sh)
+        p.setBrush(QColor(0, 0, 0, int(70 * k)))
+        p.drawEllipse(QPointF(60, 112), 30 * k, 4.5 * k)
 
-        p.translate(0, y0)
-        dim = 0.55 if self.offline else 1.0
-
-        # antenna
-        al, aa = sp["ant_len"].value, sp["ant_ang"].value
-        p.save()
-        p.translate(60, 38)
-        p.rotate(aa)
-        p.setPen(QPen(QColor(148, 163, 184), 3, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(QPointF(0, 0), QPointF(0, -16 * al))
         glow = QColor(self.glow)
-        halo = QColor(glow)
-        halo.setAlpha(70 if self.mood != "asleep" else 25)
-        p.setPen(Qt.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(QPointF(0, -16 * al - 2), 9, 9)
-        p.setBrush(glow)
-        p.drawEllipse(QPointF(0, -16 * al - 2), 5, 5)
-        p.restore()
+        rg = QRadialGradient(QPointF(cx, cy), 58)
+        g0, g1 = QColor(glow), QColor(glow)
+        g0.setAlpha(70 if self.mood != "asleep" else 25)
+        g1.setAlpha(0)
+        rg.setColorAt(0.0, g0)
+        rg.setColorAt(1.0, g1)
+        p.setBrush(QBrush(rg))
+        p.drawEllipse(QPointF(cx, cy), 58, 54)
 
-        # arms (behind body)
-        wave, tap = sp["wave"].value, sp["tap"].value
-        self._arm(p, 18, 92, 200 - 25 * tap, QColor(51, 65, 85))
-        self._arm(p, 102, 92, -20 - 110 * wave, QColor(51, 65, 85), right=True)
+        busy = max(0.0, min(1.0, sp["busy"].value))
+        if busy > 0.01:
+            self._orbit(p, cx, cy, busy, back=True)
 
-        # body
-        body = QRectF(16, 36, 88, 98)
-        g = QLinearGradient(0, 36, 0, 134)
-        g.setColorAt(0, QColor(int(71 * dim), int(85 * dim), int(105 * dim)))
-        g.setColorAt(1, QColor(int(30 * dim), int(41 * dim), int(59 * dim)))
+        # body: glass pebble, slight squash on landing
+        sq = sp["squash"].value * 0.03
+        bw, bh = 84 * (1 + sq), 76 * (1 - sq)
+        body = QRectF(cx - bw / 2, cy - bh / 2, bw, bh)
+        dim = 0.6 if self.offline else 1.0
+        g = QLinearGradient(0, body.top(), 0, body.bottom())
+        g.setColorAt(0, QColor(int(52 * dim), int(64 * dim), int(108 * dim)))
+        g.setColorAt(1, QColor(int(22 * dim), int(28 * dim), int(52 * dim)))
         p.setBrush(QBrush(g))
-        p.setPen(QPen(QColor(15, 23, 42), 2))
-        p.drawRoundedRect(body, 30, 30)
-
-        # face screen
-        screen = QRectF(25, 48, 70, 52)
-        p.setBrush(QColor(8, 15, 30))
-        p.setPen(QPen(QColor(100, 116, 139, 120), 1.5))
-        p.drawRoundedRect(screen, 18, 18)
-
-        self._eyes(p)
-        self._mouth(p)
-
-        # chest light: privacy shows a lock dot
+        p.setPen(QPen(QColor(255, 255, 255, 34), 1.2))
+        p.drawRoundedRect(body, 32, 32)
+        sheen = QLinearGradient(0, body.top(), 0, body.top() + 26)
+        sheen.setColorAt(0, QColor(255, 255, 255, 38))
+        sheen.setColorAt(1, QColor(255, 255, 255, 0))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#F59E0B") if self.privacy else QColor(51, 65, 85))
-        p.drawEllipse(QPointF(60, 116), 4, 4)
+        p.setBrush(QBrush(sheen))
+        p.drawRoundedRect(body.adjusted(5, 3, -5, -bh / 2), 26, 22)
 
-        if self.mood == "thinking":
-            self._gear(p, 96, 34, self.t * (0 if rm else 140))
-        if self.mood == "worried":
-            self._sweat(p)
+        visor = QRectF(cx - 31, cy - 17, 62, 34)
+        p.setBrush(QColor(8, 12, 26, 235))
+        p.setPen(QPen(QColor(255, 255, 255, 18), 1))
+        p.drawRoundedRect(visor, 17, 17)
+        self._eyes(p, cx, cy)
+
+        if busy > 0.01:
+            self._orbit(p, cx, cy, busy, back=False)
+
+        if self.privacy:  # amber dot = local-only mode
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FFB65C"))
+            p.drawEllipse(QPointF(cx, cy + 28), 3, 3)
         if self.mood == "asleep":
-            self._zzz(p)
+            self._zzz(p, cx, cy)
         p.restore()
 
-        # overlays that don't bob
         p.save()
-        p.translate((w - 120 * s) / 2, (h - 150 * s) / 2)
+        p.translate((w - 120 * s) / 2, (h - 128 * s) / 2)
         p.scale(s, s)
         if self.badge:
             self._badge(p, self.badge)
@@ -245,124 +233,107 @@ class FaceState:
             self._pill(p, self.timer_text)
         p.restore()
 
-    def _arm(self, p, x, y, angle, color, right=False):
+    def _orbit(self, p, cx, cy, busy, back: bool):
+        """Aurora ring: a tilted ellipse with a bright arc sweeping round it. The back half
+        is drawn behind the body and the front half over it, so it reads as orbiting."""
+        rx, ry = 56.0, 17.0
+        ang = 35.0 if self.reduced_motion else (self.t * 300) % 360
         p.save()
-        p.translate(x, y)
-        p.rotate(angle)
-        p.setPen(Qt.NoPen)
-        p.setBrush(color)
-        p.drawRoundedRect(QRectF(-4, -4, 26, 9), 4.5, 4.5)
-        p.setBrush(QColor(148, 163, 184))
-        p.drawEllipse(QPointF(24, 0.5), 5.5, 5.5)
+        p.translate(cx, cy + 6)
+        p.rotate(-12)
+        clip = QPainterPath()
+        clip.addRect(QRectF(-80, -40, 160, 40) if back else QRectF(-80, 0, 160, 40))
+        p.setClipPath(clip)
+        p.setPen(QPen(QColor(255, 255, 255, int(26 * busy)), 1.2))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(0, 0), rx, ry)
+        cg = QConicalGradient(QPointF(0, 0), ang)
+        for stop, col, a in ((0.0, MINT, 1.0), (0.10, SKY, 0.8), (0.22, VIOLET, 0.45),
+                             (0.34, VIOLET, 0.0)):
+            c = QColor(col)
+            c.setAlpha(int(255 * busy * a))
+            cg.setColorAt(1.0 - stop if stop else 0.0, c)
+        cg.setColorAt(0.999, QColor(MINT))
+        cg.setColorAt(0.5, QColor(0, 0, 0, 0))
+        p.setPen(QPen(QBrush(cg), 3.2, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(QPointF(0, 0), rx, ry)
+        a = math.radians(ang)
+        px, py = rx * math.cos(a), -ry * math.sin(a)
+        if (py < 0) == back:   # the spark at the head of the arc
+            halo, spark = QColor(MINT), QColor(MINT)
+            halo.setAlpha(int(80 * busy))
+            spark.setAlpha(int(255 * busy))
+            p.setPen(Qt.NoPen)
+            p.setBrush(halo)
+            p.drawEllipse(QPointF(px, py), 6, 6)
+            p.setBrush(spark)
+            p.drawEllipse(QPointF(px, py), 2.6, 2.6)
         p.restore()
 
-    def _eyes(self, p):
+    def _eyes(self, p, cx, cy):
         sp = self.springs
         open_ = max(0.0, sp["eye"].value * (1 - self.blink))
-        lx, ly = sp["look_x"].value * 6, sp["look_y"].value * 4
-        glow = QColor("#5EEAD4") if not self.offline else QColor(100, 116, 139)
-        if self.privacy and not self.offline:
-            glow = QColor("#FCD34D")
-        for cx in (46, 74):
-            x, y = cx + lx, 70 + ly
-            if self.mood == "happy":
-                pen = QPen(glow, 4, Qt.SolidLine, Qt.RoundCap)
-                p.setPen(pen)
-                p.setBrush(Qt.NoBrush)
-                path = QPainterPath(QPointF(x - 7, y + 3))
-                path.quadTo(QPointF(x, y - 7), QPointF(x + 7, y + 3))
-                p.drawPath(path)
-                continue
-            if open_ < 0.12:
-                p.setPen(QPen(glow, 3, Qt.SolidLine, Qt.RoundCap))
-                p.drawLine(QPointF(x - 7, y + 1), QPointF(x + 7, y + 1))
-                continue
-            hgt = 16 * open_
-            p.setPen(Qt.NoPen)
-            p.setBrush(glow)
-            p.drawRoundedRect(QRectF(x - 6.5, y - hgt / 2, 13, hgt), 6, min(6, hgt / 2))
-            p.setBrush(QColor(255, 255, 255, 200))
-            p.drawEllipse(QPointF(x + 2.5, y - hgt / 4), 2, 2)
-        brow = sp["brow"].value
-        if abs(brow) > 0.08:
-            p.setPen(QPen(QColor(148, 163, 184), 2.5, Qt.SolidLine, Qt.RoundCap))
-            if brow < 0:  # worried: inner ends lift
-                tilt = 4 * brow
-                p.drawLine(QPointF(39 + lx, 58 - tilt), QPointF(52 + lx, 58 + tilt))
-                p.drawLine(QPointF(68 + lx, 58 + tilt), QPointF(81 + lx, 58 - tilt))
-            else:  # attentive / curious: brows lift flat, the left one a bit more
-                up = 8 * brow
-                p.drawLine(QPointF(40 + lx, 58 - up * 1.3), QPointF(52 + lx, 58 - up * 1.3))
-                p.drawLine(QPointF(68 + lx, 58 - up), QPointF(80 + lx, 58 - up))
-
-    def _mouth(self, p):
-        smile = self.springs["smile"].value
-        glow = QColor("#5EEAD4") if not self.offline else QColor(100, 116, 139)
-        p.setPen(QPen(glow, 2.5, Qt.SolidLine, Qt.RoundCap))
-        p.setBrush(Qt.NoBrush)
-        path = QPainterPath(QPointF(53, 88))
-        path.quadTo(QPointF(60, 88 + 8 * smile), QPointF(67, 88))
-        p.drawPath(path)
-        if self.mood == "happy":
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(244, 114, 182, 110))
-            p.drawEllipse(QPointF(36, 84), 5, 3)
-            p.drawEllipse(QPointF(84, 84), 5, 3)
-
-    def _gear(self, p, x, y, deg):
-        p.save()
-        p.translate(x, y)
-        p.rotate(deg)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#FBBF24"))
-        for i in range(8):
+        ew = 9.0 * sp["eye_w"].value
+        lx, ly = sp["look_x"].value * 7, sp["look_y"].value * 3.5
+        col = QColor(110, 120, 150) if self.offline else QColor(self.glow)
+        tilt = sp["tilt"].value
+        for side, ex in ((-1, cx - 13), (1, cx + 13)):
             p.save()
-            p.rotate(i * 45)
-            p.drawRect(QRectF(-2, -11, 4, 5))
+            p.translate(ex + lx, cy + ly)
+            p.rotate(-side * tilt)   # worried: inner ends lift
+            if self.mood == "happy":
+                p.setPen(QPen(col, 3.4, Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
+                path = QPainterPath(QPointF(-6, 3))
+                path.quadTo(QPointF(0, -6), QPointF(6, 3))
+                p.drawPath(path)
+            elif open_ < 0.12:
+                p.setPen(QPen(col, 2.6, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(-5, 1), QPointF(5, 1))
+            else:
+                hgt = 17 * open_
+                halo = QColor(col)
+                halo.setAlpha(70)
+                p.setPen(Qt.NoPen)
+                p.setBrush(halo)
+                p.drawRoundedRect(QRectF(-ew / 2 - 2.5, -hgt / 2 - 2.5, ew + 5, hgt + 5),
+                                  (ew + 5) / 2, min((ew + 5) / 2, (hgt + 5) / 2))
+                p.setBrush(col)
+                p.drawRoundedRect(QRectF(-ew / 2, -hgt / 2, ew, hgt), ew / 2,
+                                  min(ew / 2, hgt / 2))
             p.restore()
-        p.drawEllipse(QPointF(0, 0), 8, 8)
-        p.setBrush(QColor(8, 15, 30))
-        p.drawEllipse(QPointF(0, 0), 3, 3)
-        p.restore()
 
-    def _sweat(self, p):
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#7DD3FC"))
-        path = QPainterPath(QPointF(92, 52))
-        path.cubicTo(QPointF(88, 60), QPointF(88, 64), QPointF(92, 64))
-        path.cubicTo(QPointF(96, 64), QPointF(96, 60), QPointF(92, 52))
-        p.drawPath(path)
-
-    def _zzz(self, p):
-        p.setPen(QColor(148, 163, 184))
+    def _zzz(self, p, cx, cy):
         for i in range(3):
-            phase = (self.t * (0 if self.reduced_motion else 0.35) + i / 3) % 1.0
-            f = QFont("Segoe UI", int(7 + 4 * phase))
-            f.setBold(True)
+            phase = (self.t * (0 if self.reduced_motion else 0.3) + i / 3) % 1.0
+            f = QFont("Segoe UI Variable Display", int(7 + 4 * phase))
+            f.setWeight(QFont.DemiBold)
             p.setFont(f)
-            c = QColor(148, 163, 184, int(255 * (1 - phase)))
-            p.setPen(c)
-            p.drawText(QPointF(86 + 10 * phase, 40 - 26 * phase), "z")
+            p.setPen(QColor(150, 160, 190, int(230 * (1 - phase))))
+            p.drawText(QPointF(cx + 30 + 10 * phase, cy - 30 - 22 * phase), "z")
 
     def _badge(self, p, n):
-        p.setPen(QPen(QColor(15, 23, 42), 2))
-        p.setBrush(QColor("#EF4444"))
-        p.drawEllipse(QPointF(100, 44), 11, 11)
-        p.setPen(QColor("white"))
-        f = QFont("Segoe UI", 8)
-        f.setBold(True)
+        txt = str(n) if n < 100 else "99"
+        f = QFont("Segoe UI Variable Text", 8)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
-        p.drawText(QRectF(89, 33, 22, 22), Qt.AlignCenter, str(n) if n < 100 else "99")
+        wdt = 18 if len(txt) == 1 else 24
+        r = QRectF(96 - wdt / 2, 15, wdt, 18)
+        p.setPen(QPen(QColor(18, 23, 42), 2))
+        p.setBrush(QColor("#FFB65C"))
+        p.drawRoundedRect(r, 9, 9)
+        p.setPen(QColor(30, 20, 5))
+        p.drawText(r, Qt.AlignCenter, txt)
 
     def _pill(self, p, text):
-        f = QFont("Segoe UI", 8)
-        f.setBold(True)
+        f = QFont("Segoe UI Variable Text", 8)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
-        r = QRectF(34, 128, 52, 16)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(15, 23, 42, 230))
-        p.drawRoundedRect(r, 8, 8)
-        p.setPen(QColor("#FBBF24"))
+        r = QRectF(33, 106, 54, 18)
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.setBrush(QColor(18, 23, 42, 240))
+        p.drawRoundedRect(r, 9, 9)
+        p.setPen(QColor(MINT))
         p.drawText(r, Qt.AlignCenter, text)
 
 
