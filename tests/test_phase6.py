@@ -97,7 +97,10 @@ def test_doctor_never_raises_and_reports_daemon_down():
     assert "config" in areas and "storage" in areas
 
 
-def test_access_lists_labels_never_secrets():
+def test_access_lists_labels_never_secrets(monkeypatch):
+    from buddy.connectors import google as gg
+
+    monkeypatch.setattr(gg, "is_connected", lambda: False)   # no real keyring in tests
     d = _daemon()
     d.keys.add("groq", "main", "gsk_" + "x" * 40)
     out = []
