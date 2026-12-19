@@ -14,7 +14,7 @@ projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, an
 ## Quick start
 
 ```powershell
-git clone https://github.com/AmritVenkat/buddy; cd buddy
+git clone https://github.com/AmritVenkat/akshaya; cd akshaya
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 akshaya keys add groq      # paste a free key from console.groq.com (hidden input)
 akshaya robot
