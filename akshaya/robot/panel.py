@@ -18,9 +18,10 @@ from PySide6.QtCore import QObject, QUrl, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from akshaya.naming import bot_name
 from akshaya import config
 from akshaya.robot import sysinfo
 from akshaya.vault import root as vault_root, runnable
@@ -149,8 +150,6 @@ class _Page(QWebEnginePage):
 class Panel(QWebEngineView):
     def __init__(self, link, backlog, icon: QIcon | None = None):
         super().__init__()
-        from akshaya.naming import bot_name
-
         self.setWindowTitle(bot_name())
         if icon:
             self.setWindowIcon(icon)
@@ -167,6 +166,15 @@ class Panel(QWebEngineView):
         s.setAttribute(QWebEngineSettings.LocalStorageEnabled, True)
         page.setBackgroundColor(Qt_color("#020407"))
         self.setPage(page)
+        # the bot's name goes in before any page script runs, so the header, the intro and
+        # the chat box use it from the first frame (the page keeps no storage between opens)
+        boot = QWebEngineScript()
+        boot.setName("bot-name")
+        boot.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        boot.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        boot.setSourceCode(f"window.__BOT = {json.dumps(bot_name())};")
+        page.scripts().insert(boot)
+        self._boot = boot
         self.bridge = Bridge(link, backlog)
         self.bridge.window = self
         self.channel = QWebChannel(self)
@@ -189,7 +197,12 @@ class Panel(QWebEngineView):
 
     def show_tab(self, tab: str) -> None:
         self._want_tab = tab
+        name = json.dumps(bot_name())
+        self.page().scripts().remove(self._boot)        # a reload also gets the latest name
+        self._boot.setSourceCode(f"window.__BOT = {name};")
+        self.page().scripts().insert(self._boot)
         if self._ready:
+            self.page().runJavaScript(f"window.applyBot && window.applyBot({name})")
             self.page().runJavaScript(f"window.showTab && window.showTab({json.dumps(tab)})")
         self.showNormal()
         self.raise_()

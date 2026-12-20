@@ -29,7 +29,9 @@ function applyBot(name) {
     }));
   }
 }
-try { applyBot(localStorage.getItem("botName")); } catch (e) { applyBot(""); }
+// window.__BOT is put in by the app before this script runs (see panel.py)
+try { applyBot(window.__BOT || localStorage.getItem("botName")); } catch (e) { applyBot(window.__BOT || ""); }
+window.applyBot = applyBot;
 // Akshaya app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
 // it is put on the page with textContent, or through md(), which escapes before formatting.
 
