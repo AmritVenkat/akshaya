@@ -204,3 +204,20 @@ def test_learn_keeps_lasting_facts_from_user_messages():
     assert len(saved) == 2 and got == {("goal", "auto"), ("profile", "auto")}
     assert asyncio.run(agent.learn(turns, emit)) == []             # no duplicates
     log.close()
+
+
+def test_router_catches_site_and_hackathon_questions():
+    from datetime import date
+
+    from akshaya.toolroute import choose, web_queries
+
+    msg = ("hey check though all those unstop , devpost all the webs....... which has submission "
+           "around jan end and feb , it shoudl me reputed and interesting without using expensive components")
+    c = choose(msg, privacy=False, private_ctx=False, can_search=True)
+    assert c.tool == "web" and len(c.queries) >= 3
+    qs = web_queries(msg, date(2026, 12, 20))
+    assert "site:unstop.com hackathon Jan Feb 2027 submission deadline" in qs
+    assert any(q.startswith("site:devpost.com") for q in qs)
+    assert choose("find me good hackathons", privacy=False, private_ctx=False, can_search=True).tool == "web"
+    assert choose("check this on reddit", privacy=False, private_ctx=False, can_search=True).tool == "web"
+    assert web_queries("price of rtx 5060") == ["price of rtx 5060"]
