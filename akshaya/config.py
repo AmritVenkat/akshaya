@@ -109,6 +109,17 @@ auto_lock_minutes = 10
 # See and remove them with: akshaya memory
 learn = true
 
+[morning]
+# One phone push every morning: new hackathons, tech news, insights about your day.
+# If the laptop is off or asleep at that hour it is sent when it next wakes up, and the
+# cloud watcher (GitHub Actions) sends hackathons + news at hour:30 if the laptop hasn't.
+hour = 8
+news_topics = ["AI", "LLMs", "Python", "developer tools", "open source", "startups India"]
+news_count = 5
+hackathon_count = 3
+# Make Inbox cards (with phone Yes/No buttons) for the new hackathons in the drop
+hackathon_cards = true
+
 [tools]
 # Chat may search the web (your Tavily/Brave keys) when a question needs fresh facts.
 # Never in local-only mode, and never when your files are part of the question.
@@ -220,6 +231,12 @@ class Config:
     vault_auto_lock: float = 10.0
     web_search: bool = True
     memory_learn: bool = True
+    morning_hour: int = 8
+    news_topics: list = field(default_factory=lambda: ["AI", "LLMs", "Python", "developer tools",
+                                                       "open source", "startups India"])
+    news_count: int = 5
+    hackathon_count: int = 3
+    hackathon_cards: bool = True
     raw: dict = field(default_factory=dict)
 
 
@@ -332,6 +349,11 @@ def load() -> Config:
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),
         memory_learn=bool(raw.get("memory", {}).get("learn", True)),
+        morning_hour=int(raw.get("morning", {}).get("hour", sh.get("brief_hour", 8))),
+        news_topics=[str(x) for x in raw.get("morning", {}).get("news_topics", Config().news_topics)],
+        news_count=int(raw.get("morning", {}).get("news_count", 5)),
+        hackathon_count=int(raw.get("morning", {}).get("hackathon_count", 3)),
+        hackathon_cards=bool(raw.get("morning", {}).get("hackathon_cards", True)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

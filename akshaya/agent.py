@@ -65,6 +65,8 @@ CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|to
 TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
 FIT_INTENT = re.compile(r"\b(steps?|walked|walking|sleep|slept|heart ?rate|bpm|fitness|"
                         r"workouts?|exercise|active|activity level|calories)\b", re.I)
+MORNING_INTENT = re.compile(r"^\W*(good\s+)?morning\W*$|\bmorning (drop|news|update|brief)\b|"
+                            r"\b(today'?s|my) (drop|tech news)\b", re.I)
 BRIEF_INTENT = re.compile(r"\b(brief|briefing|my day|what'?s up today|catch me up)\b", re.I)
 
 PROPOSE_INTENT = re.compile(
@@ -101,6 +103,7 @@ class Agent:
         self.approvals = approvals
         self.web_search_on = web_search_on
         self.learn_on = learn
+        self.morning = None           # set by the daemon: the Morning Drop builder
         from collections import deque
         self._recent_web: deque = deque(maxlen=120)   # real search results, to check links
         self._private_local: set[str] = set()
@@ -123,6 +126,15 @@ class Agent:
             fid = self.memory.add_fact("note", m.group("fact"))
             await emit("file_write", f"memory: saved note #{fid}", target="memory.facts", id=fid)
             reply = f"Got it, I'll remember that (note #{fid}). See everything with `akshaya memory`."
+            await send({"type": "chunk", "text": reply})
+            await send({"type": "done", "run_id": run_id, "text": reply})
+            return run_id
+
+        if self.morning is not None and MORNING_INTENT.search(user_text):
+            from akshaya import morning as mo
+
+            d = mo.load() or await self.morning.build(emit)
+            reply = mo.render(d)
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id

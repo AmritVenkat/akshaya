@@ -519,6 +519,56 @@ async function loadToday(force) {
   } else right.append(block("GitHub", problem(gh)));
 
   box.append(el("div", { class: "today-grid" }, left, right));
+  box.prepend(morningBlock());
+  loadMorning(false);
+}
+
+// ---- morning drop: hackathons, tech news, insights (text set with textContent only) -----
+function morningBlock() {
+  const again = el("button", { class: "btn no", text: "Refresh" });
+  again.addEventListener("click", () => loadMorning(true));
+  const s = block("Morning drop", el("div", { id: "morningBody" }, el("div", { class: "skeleton" })));
+  s.querySelector("h3").append(" ", again);
+  return s;
+}
+function linkLines(text) {
+  // "• headline — why" then "  https://…": the URL becomes a link, everything stays text
+  const ul = el("ul", { class: "list" });
+  let li = null;
+  for (const raw of (text || "").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^https?:\/\//.test(line) && li) { li.append(" ", el("a", { dataset: { url: line }, text: "open" })); continue; }
+    li = el("li", {}, el("span", { text: line.replace(/^•\s*/, "") }));
+    ul.append(li);
+  }
+  return ul;
+}
+async function loadMorning(force) {
+  const body = $("#morningBody");
+  if (!body) return;
+  if (force) body.replaceChildren(el("p", { class: "note", text: "Building today's drop…" }));
+  const res = await once("morning", { force: !!force });
+  if (res.type !== "morning") { body.replaceChildren(problem({ error: res.message })); return; }
+  const d = res.data, out = [];
+  if (d.note) out.push(el("p", { class: "note", text: d.note }));
+  const h = d.hackathons;
+  if (h && h.top && h.top.length) {
+    out.push(el("h4", { text: (h.cards || []).length ? `Hackathons · ${h.cards.length} new in Inbox` : "Hackathons" }));
+    out.push(el("ul", { class: "list" }, h.top.map((x) => el("li", {},
+      el("span", { class: "t" + (x.days_left <= 7 ? " warn" : ""), text: `${x.days_left}d` }),
+      el("a", { dataset: { url: x.url }, text: x.name }),
+      el("span", { class: "note", text: " " + [x.source, x.mode, x.prize, x.registrations ? `${x.registrations} joined` : ""].filter(Boolean).join(" · ") })))));
+    if (h.countdown && h.countdown.length)
+      out.push(el("p", { class: "note soon", text: "Yours: " + h.countdown.map((c) => `${c.name} ${c.days_left}d`).join(", ") }));
+  }
+  if (d.news && d.news.text) { out.push(el("h4", { text: "Tech news" })); out.push(linkLines(d.news.text)); }
+  if (d.insights && d.insights.length) {
+    out.push(el("h4", { text: "Insights" }));
+    out.push(el("ul", { class: "list" }, d.insights.map((x) => el("li", {}, el("span", { text: x })))));
+  }
+  out.push(el("p", { class: "note", text: "Made " + (d.made_at || "").slice(11, 16) + ". Sent to your phone every morning at 8." }));
+  body.replaceChildren(...out);
 }
 
 // ---- access ---------------------------------------------------------------------------

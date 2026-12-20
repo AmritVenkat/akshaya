@@ -196,6 +196,20 @@ def tasks_cmd(force: bool) -> int:
     return 0
 
 
+def morning_cmd(force: bool, push: bool) -> int:
+    d = _call("morning", {"force": force or push, "push": push},
+              "Building your morning drop (hackathons, news, insights)…")
+    if d is None:
+        return 1
+    from rich.text import Text
+
+    console.print(f"[bold cyan]☀️ Morning drop[/] · {d.get('date', '')} {str(d.get('made_at', ''))[11:16]}\n")
+    console.print(Text(d.get("text") or ""))   # plain text: feed titles are never markup
+    if push:
+        console.print("\n[dim]Sent to your phone.[/]")
+    return 0
+
+
 def brief_cmd(force: bool) -> int:
     b = _call("brief", {"force": force}, "Putting your brief together…")
     if b is None:
@@ -412,6 +426,9 @@ def add_parsers(sub) -> None:
     h.add_argument("action", nargs="?", default="show", choices=["show", "login", "logout"])
     h.add_argument("--days", type=int, default=7)
     h.add_argument("--force", action="store_true")
+    mo = sub.add_parser("morning", help="the morning drop: new hackathons, tech news, insights")
+    mo.add_argument("--force", action="store_true", help="build a new one now")
+    mo.add_argument("--push", action="store_true", help="build it and send it to your phone")
     b = sub.add_parser("brief", help="today's tasks, events, mail, streak, repo health")
     b.add_argument("--force", action="store_true")
 
@@ -435,6 +452,8 @@ def dispatch(args) -> int | None:
         return tasks_cmd(args.force)
     if args.cmd == "brief":
         return brief_cmd(args.force)
+    if args.cmd == "morning":
+        return morning_cmd(args.force, args.push)
     if args.cmd == "health":
         return health_cmd(args.action, args.days, args.force)
     return None

@@ -57,6 +57,11 @@ class Daemon:
                            cfg.allow_cloud_snippets, self.hub, self.approvals, cfg.web_search,
                            cfg.memory_learn)
         self._scout_lock = asyncio.Lock()
+        from akshaya.morning import Morning
+
+        self.morning = Morning(cfg, self.router, self.hub, self.approvals)
+        self.agent.morning = self.morning
+        self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
         self._timer_task: asyncio.Task | None = None
         with self.log._lock, self.log._db:
@@ -151,8 +156,10 @@ class Daemon:
         while True:
             try:
                 self.approvals.expire_old(14)
-                if self._due("brief", self.cfg.brief_hour):
-                    await self._push_brief()
+                # the Morning Drop replaces the old brief push; _due also catches up when the
+                # laptop was off or asleep at that hour (it fires on the first check after it)
+                if self._due("morning", self.cfg.morning_hour):
+                    await self.run_morning("schedule")
                 if self._due("scout", self.cfg.scout_hour):
                     await self.run_scout("schedule")
                 if self._due("checkin", self.cfg.checkin_hour):
@@ -163,7 +170,7 @@ class Daemon:
             await asyncio.sleep(300)
 
     async def _notify(self, message: str, title: str = "Akshaya", trigger: str = "schedule",
-                      force: bool = False) -> None:
+                      force: bool = False, tags: str = "robot") -> None:
         if not self.cfg.ntfy_topic:
             return
         if self.focus_on and not force:
@@ -173,7 +180,7 @@ class Daemon:
 
         try:
             await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic,
-                                    message[:3500], title=title)
+                                    message[:3500], title=title, tags=tags)
             self.log.emit("notify", f'phone push: "{title}"', trigger=trigger, channel="ntfy")
         except Exception as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
@@ -185,6 +192,54 @@ class Daemon:
         pending = self.approvals.pending_count()
         text = brief_text(b) + (f"\n\n📋 {pending} cards waiting: akshaya inbox" if pending else "")
         await self._notify(text, "☀️ Your morning brief")
+
+    async def _cloud_sent_today(self) -> bool:
+        """Did the cloud watcher already send today's hackathons + news? Reads today's
+        messages on your ntfy topic (ntfy keeps them 12 hours)."""
+        if not self.cfg.ntfy_topic:
+            return False
+        import httpx
+        from datetime import datetime
+
+        since = int(datetime.now().replace(hour=0, minute=0, second=0).timestamp())
+        try:
+            r = await asyncio.to_thread(
+                httpx.get, f"{self.cfg.ntfy_server.rstrip('/')}/{self.cfg.ntfy_topic}/json",
+                params={"poll": "1", "since": str(since), "tags": "morning-cloud"}, timeout=10)
+            return r.status_code == 200 and '"event":"message"' in r.text.replace(" ", "")
+        except Exception:   # never log the URL: it holds the topic
+            return False
+
+    async def run_morning(self, trigger: str, push: bool = True, emit=None) -> dict:
+        from datetime import datetime
+
+        async with self._morning_lock:
+            run = self.log.new_run(trigger if trigger in ("you", "robot", "voice") else "schedule",
+                                   "morning drop")
+
+            async def _emit(type: str, summary: str, **kw) -> None:
+                self.log.emit(type, summary, run_id=run, trigger=trigger, **kw)
+                if emit:
+                    await emit(type, summary, **kw)
+
+            sections, note = ("hackathons", "news", "insights", "today"), ""
+            late = trigger == "schedule" and datetime.now().hour >= self.cfg.morning_hour + 2
+            if trigger == "schedule" and await self._cloud_sent_today():
+                sections = ("insights", "today")
+                note = "Hackathons and news came earlier from the cloud. Here's your part:"
+            await _emit("plan", "morning drop: " + ", ".join(sections))
+            d = await self.morning.build(_emit, sections, late, note)
+            if push:
+                await self._notify(d["text"], "☀️ Morning drop", trigger, tags="morning")
+                cards = (d.get("hackathons") or {}).get("cards") or []
+                if cards and self.cfg.ntfy_topic and self.cfg.phone_approvals:
+                    for cid in cards:
+                        try:
+                            await asyncio.to_thread(phone.push_card, self.cfg.ntfy_server,
+                                                    self.cfg.ntfy_topic, self.approvals.get(cid))
+                        except Exception:
+                            pass
+            return d
 
     async def _push_checkin(self) -> None:
         lines = []
@@ -802,6 +857,16 @@ class Daemon:
 
     async def _m_brief(self, params, send, reader) -> None:
         await self._connector(send, "brief", lambda e: self.hub.brief(e, params.get("force")))
+
+    async def _m_morning(self, params, send, reader) -> None:
+        """Today's Morning Drop for the window/CLI/chat. {"force": true} builds a new one
+        (no phone push unless {"push": true})."""
+        from akshaya import morning as mo
+
+        d = None if params.get("force") else mo.load()
+        if d is None:
+            d = await self.run_morning("you", push=bool(params.get("push")))
+        await send({"type": "morning", "data": d})
 
     async def _m_google_changed(self, params, send, reader) -> None:
         self.hub.invalidate()

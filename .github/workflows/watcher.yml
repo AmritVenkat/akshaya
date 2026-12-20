@@ -9,6 +9,10 @@ on:
         description: "Send a test push to my phone"
         type: boolean
         default: false
+      morning:
+        description: "Send the cloud morning drop now"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,3 +35,11 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           WATCHER_TEST: ${{ inputs.test && '1' || '0' }}
+      - name: Morning drop when the laptop is off
+        run: python3 watcher/morning_cloud.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+          MORNING_TZ: ${{ vars.MORNING_TZ }}
+          MORNING_HOUR: ${{ vars.MORNING_HOUR }}
+          MORNING_FORCE: ${{ inputs.morning && '1' || '0' }}

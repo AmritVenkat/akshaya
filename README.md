@@ -227,7 +227,30 @@ connected the note is still written and the card ends as `partial`.
 In chat, "remind me to …", "add a task …" or "put … on my calendar" make a card instead of
 writing anything.
 
-Schedule (`[schedule]`, hour of day, -1 = off): morning brief push at 8, scout at 9,
+### Morning drop
+
+One push every morning at 8 (`[morning] hour`):
+- 🏆 **Hackathons:** open, software-only ones from Devpost and Unstop (their free public
+  APIs). They are ranked by how many people joined, the prize, and online first. The top 3
+  new ones become Inbox cards with Yes/No buttons. Hackathons you said Yes to get a countdown.
+- 📰 **Tech news:** Hacker News top stories from the last day. A fast cloud model picks the
+  ones that match `news_topics` and says why each matters. If it gives a link that wasn't in
+  the feed, the raw list is used instead.
+- 💡 **Insights:** plain rules on your own data, made on this laptop: LeetCode streak and a
+  suggested problem, repos with no commits for a while, failing CI, overdue tasks, busy days
+  ahead, old Inbox cards, a drop in steps, deadlines within a week.
+- 📅 **Today:** events, tasks due, cards waiting.
+
+If the laptop was off or asleep at 8, the drop is sent when it next wakes, marked as missed.
+If it is still off at 8:30, the cloud watcher sends the hackathons and news part instead.
+The laptop then sends only insights and today. Each side checks today's ntfy messages
+(tags `morning` / `morning-cloud`), so you never get two drops.
+
+`akshaya morning` shows today's drop. `--force` rebuilds it; `--push` also sends it.
+In chat, "good morning" or "my morning drop" shows it, and the window shows it at the top of
+Forecast. In local-only mode only insights and today are made: nothing public is fetched.
+
+Schedule (`[schedule]`, hour of day, -1 = off): morning drop at `[morning] hour`, scout at 9,
 evening check-in at 21 (LeetCode streak at risk, tasks due, cards waiting). With
 `phone_approvals = true` each new card arrives on your phone with ✅ Yes / ❌ No buttons.
 The button posts to `<topic>-reply`; the daemon polls it and acts only when the card's
@@ -335,6 +358,11 @@ been silent for 12 h. It works while the laptop sleeps.
 2. Repo → Settings → Secrets and variables → Actions → **New repository secret**:
    `NTFY_TOPIC` = your topic.
 3. Actions → *Akshaya cloud watcher* → **Run workflow** → tick *Send a test push*.
+
+The same workflow sends the **cloud morning drop** (hackathons + news, no private data)
+between 8:30 and 11:00 local time if the laptop hasn't sent one. Set the repo variables
+`MORNING_TZ` (default `+05:30`) and `MORNING_HOUR` (default `8`) if yours differ. To test it,
+run the workflow with *Send the cloud morning drop now* ticked.
 
 GitHub cron runs in UTC and can start a few minutes late. A run every 30 minutes uses
 roughly 1,500 of the 2,000 free Actions minutes per month on a private repo.
