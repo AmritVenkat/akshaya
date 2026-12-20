@@ -144,7 +144,10 @@ def test_tool_router_rules():
     assert c("local: what is recursion").tool == "local"
     # privacy always wins, and private data never goes to the web
     assert c("latest news", privacy=True).tool == "local"
-    assert c("latest news", private_ctx=True).tool == "local"
+    pc = c("latest news", private_ctx=True)         # search with your words, answer locally
+    assert pc.tool == "web" and pc.task == "private"
+    assert c("what is recursion", private_ctx=True).tool == "local"
+    assert c("latest news", private_ctx=True, can_search=False).tool == "local"
     assert c("latest news", can_search=False).tool == "api"
     assert c("latest news", web_on=False).tool == "api"
 
@@ -221,3 +224,39 @@ def test_router_catches_site_and_hackathon_questions():
     assert choose("find me good hackathons", privacy=False, private_ctx=False, can_search=True).tool == "web"
     assert choose("check this on reddit", privacy=False, private_ctx=False, can_search=True).tool == "web"
     assert web_queries("price of rtx 5060") == ["price of rtx 5060"]
+
+
+def test_add_hackathons_to_inbox_only_with_real_links(monkeypatch):
+    import json as _json
+
+    import akshaya.agent as agent_mod
+
+    extracted = _json.dumps([
+        {"name": "SunnyHacks Jan 2027", "url": "https://sunnyhacks-jan-2027.devpost.com/",
+         "deadline": "2099-01-31", "theme": "fresh start", "mode": "online"},
+        {"name": "Made Up Hack", "url": "https://fake.example.com/h", "deadline": "2099-02-01",
+         "theme": "", "mode": None}])
+    cfg, log, ks, router, mem, ap, hub, model = setup({"List the hackathons named": extracted,
+                                                      "Web search results": "Here: SunnyHacks"})
+    ks.add("tavily", "t1", "x")
+    monkeypatch.setattr(agent_mod, "web_search", lambda keys, q, n: [
+        {"title": "SunnyHacks", "url": "https://sunnyhacks-jan-2027.devpost.com", "snippet": "Jan 25-31"}])
+    agent = Agent(log, router, mem, approvals=ap)
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    convo = [{"role": "user", "content": "find hackathons on devpost for jan"}]
+    asyncio.run(agent.chat(convo, "you", send))
+    convo += [{"role": "assistant", "content": "SunnyHacks (devpost) and Made Up Hack hackathon"},
+              {"role": "user", "content": "can u please add these to the inbox"}]
+    out.clear()
+    asyncio.run(agent.chat(convo, "you", send))
+    text = out[-1]["text"]
+    cards = ap.list()
+    assert [c["title"] for c in cards] == ["SunnyHacks Jan 2027"] and cards[0]["kind"] == "hackathon"
+    assert "1 had no link from a real web search" in text
+    # "inbox" alone never fetches Gmail
+    assert not agent_mod.MAIL_INTENT.search("add these to the inbox")
+    log.close()

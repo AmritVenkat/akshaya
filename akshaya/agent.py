@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -52,7 +52,13 @@ FILE_INTENT = re.compile(
 GITHUB_INTENT = re.compile(r"\b(github|pull requests?|PRs?|CI|workflows?|issues?|"
                            r"stale branch(es)?|my repos?)\b", re.I)
 LEETCODE_INTENT = re.compile(r"\b(leet ?code|streak|dsa|next problem|practice problem)\b", re.I)
-MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|inbox|gmail)\b", re.I)
+# "inbox" alone means Akshaya's card inbox, so it does not fetch Gmail
+MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|gmail|mail ?box|(e-?mail|gmail|mail) inbox)\b", re.I)
+ADD_INBOX = re.compile(r"\b(add|put|save|send|move|make|create)\b.{0,50}\b(inbox|cards?)\b", re.I)
+EXTRACT_PROMPT = """List the hackathons named in <data>. Return ONLY JSON:
+[{"name": str, "url": str or null, "deadline": "YYYY-MM-DD submission deadline" or null,
+  "theme": str, "mode": "online" | "offline" | "hybrid" | null}]
+Copy names and links exactly as written. Today is {today}. [] if there are none."""
 CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|tomorrow|"
                         r"this week|free time)\b", re.I)
 TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
@@ -94,6 +100,8 @@ class Agent:
         self.approvals = approvals
         self.web_search_on = web_search_on
         self.learn_on = learn
+        from collections import deque
+        self._recent_web: deque = deque(maxlen=120)   # real search results, to check links
         self._private_local: set[str] = set()
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
@@ -124,6 +132,14 @@ class Agent:
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id
+
+        if (self.approvals and ADD_INBOX.search(user_text) and not MAIL_INTENT.search(user_text)
+                and len(messages) > 1):
+            reply = await self._hackathons_to_inbox(messages, emit)
+            if reply:
+                await send({"type": "chunk", "text": reply})
+                await send({"type": "done", "run_id": run_id, "text": reply})
+                return run_id
 
         if self.approvals and PROPOSE_INTENT.search(user_text):
             reply = await self._propose(user_text, emit)
@@ -202,6 +218,7 @@ class Agent:
                     await emit("tool_result", f"{len(new)} results", tool="web.search",
                                urls=[h["url"] for h in new])
                 hits = hits[:18]
+                self._recent_web.extend(hits)
                 if hits:
                     system += ("\n\nWeb search results (cite the URLs you use; if they don't "
                                "answer it, say so):\n" + "\n".join(
@@ -284,6 +301,73 @@ class Agent:
         steps = "\n".join(f"  • {s}" for s in plan(card))
         return (f"I've made card #{cid} for that:\n{steps}\n"
                 f"Approve it with `akshaya inbox` (or `akshaya inbox yes {cid}`).")
+
+    async def _hackathons_to_inbox(self, messages: list[dict], emit) -> str | None:
+        """'add these to my inbox': turn the hackathons in the last answer into Yes/No cards.
+        Only ones whose link came back from a real web search this session are added, so a
+        list a model made up never becomes a card."""
+        import json as _json
+        from urllib.parse import urlparse
+
+        from akshaya.approvals import dedupe_key
+        from akshaya.scout import clean_candidates
+
+        prev = next((m["content"] for m in reversed(messages[:-1]) if m["role"] == "assistant"), "")
+        if not re.search(r"hack|devpost|unstop|devfolio", prev, re.I):
+            return None
+        private = any(m["role"] == "assistant" and self._was_private(m["content"]) for m in messages)
+        msgs = [{"role": "system", "content": EXTRACT_PROMPT.replace("{today}", date.today().isoformat())},
+                {"role": "user", "content": f"<data>\n{_esc(prev[:8000])}\n</data>"}]
+        await emit("tool_call", "inbox.extract  hackathons from the last answer", tool="inbox.extract")
+        try:
+            raw = "".join([p async for p in self.router.stream("private" if private else "quick",
+                                                              msgs, emit)])
+            m = re.search(r"\[.*\]", raw, re.S)
+            items = _json.loads(m.group(0)) if m else []
+        except (ModelError, ValueError):
+            items = []
+        if not isinstance(items, list):
+            items = []
+
+        def norm(u: str) -> str:
+            pu = urlparse(str(u or "").strip())
+            path = re.sub(r"/(amp)?/?$", "", pu.path.rstrip("/"))
+            return f"{pu.netloc.lower().removeprefix('www.')}{path.lower()}"
+
+        real = {norm(h["url"]) for h in self._recent_web if h.get("url")}
+        verified, dropped = [], []
+        for it in items:
+            u = norm(it.get("url", "")) if isinstance(it, dict) else ""
+            ok = u and any(u == r or r.startswith(u + "/") or u.startswith(r + "/") for r in real)
+            (verified if ok else dropped).append(it)
+        cands = clean_candidates(verified, self.approvals)
+        made = []
+        for c in cands:
+            cid = self.approvals.add(
+                "hackathon", c["name"],
+                {"deadline": c["deadline"], "theme": c["theme"], "url": c["url"], "mode": c["mode"],
+                 "location": c.get("location"), "prize": c.get("prize"),
+                 "why": "You asked to add it from chat", "source": "chat"},
+                dedupe=dedupe_key("hackathon", c["key"]))
+            if cid:
+                made.append((cid, c))
+                await emit("approval_requested", f'"{c["name"]}"' + (
+                    f", deadline {c['deadline']}" if c["deadline"] else "") + " → waiting for your yes/no",
+                    card_id=cid)
+        await emit("tool_result", f"{len(made)} cards, {len(dropped)} unverified", tool="inbox.extract")
+        lines = [f"  • #{cid} {c['name']}" + (f" (deadline {c['deadline']})" if c["deadline"] else "")
+                 for cid, c in made]
+        out = (f"Added {len(made)} hackathon card(s) to your Inbox:\n" + "\n".join(lines)
+               if made else "I didn't add any cards.")
+        skipped = len(verified) - len(cands)
+        if skipped:
+            out += f"\n{skipped} were already in your Inbox or their deadline has passed."
+        if dropped:
+            out += (f"\n{len(dropped)} had no link from a real web search, so I left them out "
+                    "(they may be made up). Ask again starting with \"web:\" and then say add them.")
+        if made:
+            out += "\nSay Yes on a card to get a Google Task, a calendar reminder and a notes file."
+        return out
 
     async def _organize(self, text: str, emit) -> str:
         """'organize my Downloads': preview the moves and make a card. Nothing moves yet."""

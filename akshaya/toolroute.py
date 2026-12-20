@@ -84,15 +84,19 @@ def choose(text: str, *, privacy: bool, private_ctx: bool, can_search: bool,
     q = text[m.end():] if m else text
     if privacy:
         return Choice("local", "private", "local-only mode is on", q)
-    if private_ctx:
-        return Choice("local", "private", "your files or accounts are in this answer, so it "
-                      "stays on this laptop", q)
     if forced in ("local", "offline"):
         return Choice("local", "private", "you asked for the local model", q)
     year = re.search(r"\b(20\d\d)\b", q)
     fresh = (forced in ("web", "search") or bool(WEB_INTENT.search(q)) or bool(SITES.search(q))
              or bool(ONLINE.search(q)) or bool(HACK.search(q))
              or bool(year and int(year.group(1)) >= date.today().year - 1))
+    if private_ctx:
+        # only your own words go to the search engine; the answer is written locally
+        if fresh and can_search and web_on:
+            return Choice("web", "private", "searching the web; the answer stays on this laptop "
+                          "because this chat has your private data", q, tuple(web_queries(q)))
+        return Choice("local", "private", "your files or accounts are in this answer, so it "
+                      "stays on this laptop", q)
     if fresh:
         if not web_on:
             return Choice("api", "chat", "web search is off in [tools]", q)
