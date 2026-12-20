@@ -449,7 +449,7 @@ def keys_list() -> int:
     ks = _keystore()
     log = EventLog(config.db_path(), config.logs_dir())
     used = log.tokens_today()
-    table = Table(title="Akshaya keys (labels only, secrets stay in the keyring)")
+    table = Table(title=f"{bot_name()} keys (labels only, secrets stay in the keyring)")
     for col in ("provider", "label", "status", "tokens today", "note"):
         table.add_column(col, justify="right" if col == "tokens today" else "left")
     for k in ks.list():
@@ -671,7 +671,7 @@ def files_cmd(action: str, query: list[str], full: bool) -> int:
 # ---- entry ----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="akshaya", description="Akshaya, your personal AI agent.")
+    p = argparse.ArgumentParser(prog="akshaya", description=f"{bot_name()}, your personal AI agent.")
     p.add_argument("--version", action="version", version=f"akshaya {__version__}")
     sub = p.add_subparsers(dest="cmd")
 
@@ -694,7 +694,7 @@ def build_parser() -> argparse.ArgumentParser:
     kt.add_argument("provider", nargs="?")
     kt.add_argument("label", nargs="?")
 
-    mem = sub.add_parser("memory", help="view and edit what Akshaya knows about you")
+    mem = sub.add_parser("memory", help=f"view and edit what {bot_name()} knows about you")
     mem.add_argument("action", nargs="?", default="list",
                      choices=["list", "add", "edit", "remove", "forget-summary"])
     mem.add_argument("rest", nargs="*", help="kind and text, or id")
@@ -721,10 +721,10 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("daemon", help="start, stop or check the background service")
     d.add_argument("action", choices=["start", "stop", "status", "restart", "run"])
 
-    c = sub.add_parser("chat", help="talk to Akshaya")
+    c = sub.add_parser("chat", help=f"talk to {bot_name()}")
     c.add_argument("-v", "--verbosity", choices=["quiet", "normal", "debug"])
 
-    w = sub.add_parser("watch", help="live feed of everything Akshaya does")
+    w = sub.add_parser("watch", help=f"live feed of everything {bot_name()} does")
     w.add_argument("--type", action="append", dest="types", help="only this event type")
     w.add_argument("--debug", action="store_true", help="show full event details")
 
@@ -740,7 +740,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     n = sub.add_parser("notify", help="phone alerts")
     n.add_argument("action", choices=["test", "send"])
-    n.add_argument("message", nargs="?", default="Hello from Akshaya 👋")
+    n.add_argument("message", nargs="?", default=f"Hello from {bot_name()} 👋")
     return p
 
 

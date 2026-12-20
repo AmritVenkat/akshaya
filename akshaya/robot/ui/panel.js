@@ -10,6 +10,8 @@ function applyBot(name) {
   BOT = cleanBot(name) || "Akshaya";
   try { localStorage.setItem("botName", BOT); } catch (e) { /* storage off: fine */ }
   document.title = BOT;
+  const bw = document.getElementById("brandWord");
+  if (bw) bw.textContent = BOT.toUpperCase();
   for (const s of document.querySelectorAll(".bot")) s.textContent = BOT;
   const ask = document.getElementById("askInput"), msg = document.getElementById("input");
   if (ask) { ask.placeholder = `Ask ${BOT} anything`; ask.setAttribute("aria-label", ask.placeholder); }

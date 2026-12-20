@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
+from akshaya.naming import bot_name
 from akshaya import client
 
 console = Console(highlight=False)
@@ -306,7 +307,7 @@ def _decide(cid: int, yes: bool, dry: bool = False) -> int:
     if res is None:
         return 1
     if res.get("dry_run"):
-        console.print(f"[bold]Dry run[/] for #{cid}, nothing changed. On Yes Akshaya would:")
+        console.print(f"[bold]Dry run[/] for #{cid}, nothing changed. On Yes {bot_name()} would:")
         for s in res["plan"]:
             console.print(f"  • {s}")
         return 0

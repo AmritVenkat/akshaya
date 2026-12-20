@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
+from akshaya.naming import bot_name
 from akshaya import config
 
 SCOPES = [
@@ -55,9 +56,9 @@ def login() -> str:
     flow = InstalledAppFlow.from_client_secrets_file(str(f), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True,
                                   authorization_prompt_message="Opening your browser to sign in to Google…",
-                                  success_message="Akshaya is connected. You can close this tab.")
+                                  success_message=f"{bot_name()} is connected. You can close this tab.")
     if not creds.refresh_token:
-        raise NeedsLogin("Google returned no refresh token; remove Akshaya's access at "
+        raise NeedsLogin(f"Google returned no refresh token; remove {bot_name()}'s access at "
                          "myaccount.google.com/permissions and log in again.")
     _keyring().set_password(SERVICE, KEYRING_USER, json.dumps(
         {"refresh_token": creds.refresh_token, "scopes": list(creds.scopes or SCOPES)}))

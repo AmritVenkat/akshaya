@@ -18,6 +18,7 @@ import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
+from akshaya.naming import bot_name
 from akshaya.connectors import google as gg
 
 BASE = "https://health.googleapis.com/v4/users/me"
@@ -50,9 +51,9 @@ def login() -> str:
     flow = InstalledAppFlow.from_client_secrets_file(str(f), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True,
                                   authorization_prompt_message="Opening your browser for Google Health…",
-                                  success_message="Akshaya can now read your fitness data. You can close this tab.")
+                                  success_message=f"{bot_name()} can now read your fitness data. You can close this tab.")
     if not creds.refresh_token:
-        raise NeedsLogin("Google returned no refresh token; remove Akshaya's access at "
+        raise NeedsLogin(f"Google returned no refresh token; remove {bot_name()}'s access at "
                          "myaccount.google.com/permissions and log in again.")
     gg._keyring().set_password(gg.SERVICE, KEYRING_USER, json.dumps(
         {"refresh_token": creds.refresh_token, "scopes": list(creds.scopes or SCOPES)}))

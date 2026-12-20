@@ -6,6 +6,7 @@ import asyncio
 import json
 from typing import AsyncIterator
 
+from akshaya.naming import bot_name
 from akshaya import config
 
 
@@ -24,14 +25,14 @@ async def stream(method: str, params: dict | None = None) -> AsyncIterator[dict]
     """Send one request and yield every message the daemon sends back."""
     state = read_state()
     if not state:
-        raise DaemonNotRunning("Akshaya's daemon isn't running. Start it: akshaya daemon start")
+        raise DaemonNotRunning(f"{bot_name()}'s daemon isn't running. Start it: akshaya daemon start")
     try:
         reader, writer = await asyncio.open_connection(
             "127.0.0.1", state["port"], limit=16 * 1024 * 1024
         )
     except OSError as e:
         raise DaemonNotRunning(
-            "Akshaya's daemon isn't answering. Start it: akshaya daemon start"
+            f"{bot_name()}'s daemon isn't answering. Start it: akshaya daemon start"
         ) from e
     try:
         req = {"token": state["token"], "method": method, "params": params or {}}

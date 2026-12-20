@@ -17,6 +17,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QWidget
 
+from akshaya.naming import bot_name
 from akshaya.robot.chip import ICON_FONT, MenuItem
 
 CYAN = QColor("#FF4D6A")   # crimson (name kept)
@@ -209,7 +210,7 @@ class RadialMenu(QWidget):
             sub = it.hint if it.hint and not it.hint.isdigit() else ""
             colr = GOLD if it.accent else ICE
         else:
-            text, sub, colr = "AKSHAYA", self.status, ICE
+            text, sub, colr = bot_name().upper(), self.status, ICE
         a = self.facing
         anchor = QPointF(c.x() + (R_OUT + 72) * math.cos(a), c.y() + (R_OUT + 72) * math.sin(a))
         anchor.setX(max(110, min(SIZE - 110, anchor.x())))
