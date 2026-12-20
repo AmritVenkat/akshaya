@@ -567,6 +567,7 @@ main { position: relative; min-width: 0; min-height: 0; }
 .intro-title {
   position: absolute; left: 0; right: 0; top: calc(44% + 175px); margin: 0; text-align: center;
   font: 600 54px/1 var(--hud); letter-spacing: .5em; padding-left: .5em; color: var(--ice);
+  font-size: min(54px, calc(88vw / (var(--n, 7) * 1.55)));
 }
 .intro-title span { display: inline-block; opacity: 0; }
 #intro.play .intro-title span { animation: forge 650ms var(--ease-out) forwards; }

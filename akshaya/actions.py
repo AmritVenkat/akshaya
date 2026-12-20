@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from akshaya.naming import bot_name
 from akshaya import organize
 from akshaya.connectors import google as gg
 
@@ -98,7 +99,7 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
         body = (f"# {card['title']}\n\n- Link: {p.get('url', '-')}\n- Deadline: {deadline or '-'}\n"
                 f"- Theme: {p.get('theme', '-')}\n- Mode: {p.get('mode', '-')}\n"
                 f"- Why it suits you: {p.get('why', '-')}\n\n## Starter idea\n\n"
-                f"{idea or '_Ask Akshaya: hackathon mode for this problem statement._'}\n")
+                f"{idea or '_Ask ' + bot_name() + ': hackathon mode for this problem statement._'}\n")
 
         def write_note():
             f.parent.mkdir(parents=True, exist_ok=True)

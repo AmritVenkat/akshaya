@@ -149,7 +149,9 @@ class _Page(QWebEnginePage):
 class Panel(QWebEngineView):
     def __init__(self, link, backlog, icon: QIcon | None = None):
         super().__init__()
-        self.setWindowTitle("Akshaya")
+        from akshaya.naming import bot_name
+
+        self.setWindowTitle(bot_name())
         if icon:
             self.setWindowIcon(icon)
         from PySide6.QtWidgets import QApplication
@@ -173,6 +175,8 @@ class Panel(QWebEngineView):
         self._ready = False
         self._want_tab = ""
         self.loadFinished.connect(self._on_loaded)
+        # the page sets document.title to the bot name you chose in Profile
+        self.titleChanged.connect(lambda s: self.setWindowTitle(s) if s and "/" not in s else None)
         self.load(QUrl.fromLocalFile(str(UI_DIR / "panel.html")))
         self._dark_title_bar()
 

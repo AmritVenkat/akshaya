@@ -24,6 +24,7 @@ from akshaya.files import FileIndex
 from akshaya import actions, phone
 from akshaya.approvals import Approvals
 from akshaya.hub import ConnectorError, Hub, brief_text
+from akshaya.naming import bot_name
 from akshaya.scout import Scout
 from akshaya.keys import KeyStore
 from akshaya.memory import KINDS, Memory
@@ -169,10 +170,11 @@ class Daemon:
                               trigger="schedule")
             await asyncio.sleep(300)
 
-    async def _notify(self, message: str, title: str = "Akshaya", trigger: str = "schedule",
+    async def _notify(self, message: str, title: str | None = None, trigger: str = "schedule",
                       force: bool = False, tags: str = "robot") -> None:
         if not self.cfg.ntfy_topic:
             return
+        title = title or bot_name()
         if self.focus_on and not force:
             self.log.emit("notify", f'muted during focus: "{title}"', trigger=trigger)
             return
@@ -384,7 +386,7 @@ class Daemon:
             return
         label = self.timer["label"]
         self._end_timer(completed=True)
-        await self._notify(f"⏰ Time's up: {label}", "Akshaya timer", "system", force=True)
+        await self._notify(f"⏰ Time's up: {label}", f"{bot_name()} timer", "system", force=True)
 
     def focus_today_minutes(self) -> float:
         from akshaya.events import parse_since
@@ -733,8 +735,8 @@ class Daemon:
     async def _m_notify(self, params, send, reader) -> None:
         from akshaya.notify import send_ntfy
 
-        msg = str(params.get("message", "Hello from Akshaya"))
-        title = str(params.get("title", "Akshaya"))
+        msg = str(params.get("message", f"Hello from {bot_name()}"))
+        title = str(params.get("title") or bot_name())
         try:
             await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic, msg,
                                     title=title)

@@ -243,3 +243,19 @@ def test_db_path_adopts_old_database():
     old.write_bytes(b"x")
     assert config.db_path().name == "akshaya.sqlite3" and config.db_path().exists()
     assert not old.exists()
+
+
+def test_bot_name_from_profile_everywhere():
+    from akshaya import profile
+    from akshaya.naming import DEFAULT, bot_name, clean
+
+    assert clean("  Jarvis  ") == "Jarvis" and clean("Friday 2.0") == "Friday 2.0"
+    assert clean("<script>") == "" and clean("") == "" and clean("x" * 40) == "x" * 24
+    assert bot_name() == DEFAULT
+    p = profile.clean({"bot_name": "Spidey <b>"})
+    assert p["bot_name"] == ""          # bad names are dropped, not half-kept
+    profile.save({**profile.empty(), "bot_name": "Spidey"})
+    assert bot_name() == "Spidey"
+    from akshaya.agent import SYSTEM_PROMPT
+
+    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Spidey,")

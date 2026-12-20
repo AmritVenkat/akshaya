@@ -1,4 +1,33 @@
 "use strict";
+
+// ---- the bot's name: picked in Profile, cached so the intro can use it at once ----------
+let BOT = "Akshaya";
+function cleanBot(n) {
+  n = String(n || "").replace(/\s+/g, " ").trim().slice(0, 24);
+  return /^[\p{L}\p{N}][\p{L}\p{N} .'\-]*$/u.test(n) ? n : "";
+}
+function applyBot(name) {
+  BOT = cleanBot(name) || "Akshaya";
+  try { localStorage.setItem("botName", BOT); } catch (e) { /* storage off: fine */ }
+  document.title = BOT;
+  for (const s of document.querySelectorAll(".bot")) s.textContent = BOT;
+  const ask = document.getElementById("askInput"), msg = document.getElementById("input");
+  if (ask) { ask.placeholder = `Ask ${BOT} anything`; ask.setAttribute("aria-label", ask.placeholder); }
+  if (msg) { msg.placeholder = `Message ${BOT}`; msg.setAttribute("aria-label", msg.placeholder); }
+  const h = document.getElementById("introTitle");
+  if (h) {
+    h.setAttribute("aria-label", BOT);
+    const chars = [...BOT.toUpperCase()];
+    h.style.setProperty("--n", chars.length);
+    h.replaceChildren(...chars.map((c, i) => {
+      const s = document.createElement("span");
+      s.textContent = c === " " ? "\u00A0" : c;
+      s.style.animationDelay = `${(1.55 + i * Math.min(0.07, 0.6 / chars.length)).toFixed(2)}s`;
+      return s;
+    }));
+  }
+}
+try { applyBot(localStorage.getItem("botName")); } catch (e) { applyBot(""); }
 // Akshaya app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
 // it is put on the page with textContent, or through md(), which escapes before formatting.
 
@@ -375,7 +404,7 @@ async function loadInbox() {
   onState({ ...live.state, pending: cards.length });
   if (!cards.length) {
     box.append(el("div", { class: "empty" },
-      el("p", { text: "Nothing waiting for you. Akshaya looks for hackathons every morning; you can also look now." }),
+      el("p", { text: `Nothing waiting for you. ${BOT} looks for hackathons every morning; you can also look now.` }),
       el("button", { class: "btn yes", onclick: runScout, text: "Find hackathons" })));
     return;
   }
@@ -574,7 +603,7 @@ async function loadMorning(force) {
 // ---- access ---------------------------------------------------------------------------
 const SCOPE_WORDS = {
   "https://www.googleapis.com/auth/gmail.readonly": "Read your Gmail",
-  "https://www.googleapis.com/auth/gmail.compose": "Write Gmail drafts, only after your Yes (Google's permission would also allow sending; Akshaya never sends)",
+  "https://www.googleapis.com/auth/gmail.compose": "Write Gmail drafts, only after your Yes (Google's permission would also allow sending; it never sends)",
   "https://www.googleapis.com/auth/calendar.events": "Add calendar events, only after your Yes",
   "https://www.googleapis.com/auth/tasks": "Read your tasks and add new ones after your Yes",
 };
@@ -632,7 +661,7 @@ async function loadAccess() {
 
   const f = block("Your files");
   f.append(
-    grant("Folders Akshaya may search", a.files.roots.join(", "), "read only", "on"),
+    grant(`Folders ${BOT} may search`, a.files.roots.join(", "), "read only", "on"),
     grant("File text to cloud AI", a.files.cloud_snippets ? "Allowed in config.toml" : "Never: file text only goes to the local model",
       a.files.cloud_snippets ? "allowed" : "blocked", a.files.cloud_snippets ? "gold" : "on"),
     el("p", { class: "note", text: "Keys, .env files, SSH keys and password stores are skipped even inside these folders." }));
@@ -698,7 +727,7 @@ new QWebChannel(qt.webChannelTransport, (ch) => {
   wire();
   bridge.backlog((j) => {
     const evs = JSON.parse(j);
-    if (!evs.length) $("#feed").append(el("div", { class: "empty", id: "feedEmpty", text: "Nothing yet. When Akshaya works, each step shows up here live." }));
+    if (!evs.length) $("#feed").append(el("div", { class: "empty", id: "feedEmpty", text: `Nothing yet. When ${BOT} works, each step shows up here live.` }));
     for (const ev of evs) addEvent(ev, false);
   });
   refreshSetup();

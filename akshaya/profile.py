@@ -27,7 +27,7 @@ LISTS = {
     "experience": ("role", "org", "years", "detail"),
     "links": ("label", "url"),
 }
-TEXT = ("name", "headline", "location", "about", "resume_vault_id")
+TEXT = ("name", "headline", "location", "about", "resume_vault_id", "bot_name")
 
 
 def path() -> Path:
@@ -49,6 +49,9 @@ def clean(raw: dict) -> dict:
         return out
     for k in TEXT:
         out[k] = _s(raw.get(k), 4000 if k == "about" else 300)
+    from akshaya.naming import clean as clean_name
+
+    out["bot_name"] = clean_name(raw.get("bot_name"))
     for k, keys in LISTS.items():
         items = raw.get(k) or []
         if not isinstance(items, list):

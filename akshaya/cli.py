@@ -13,6 +13,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
+from akshaya.naming import bot_name
 from akshaya import __version__, client, config
 from akshaya.render import event_line
 
@@ -34,7 +35,7 @@ def _pythonw() -> str:
 def daemon_start() -> int:
     config.ensure_home()
     if asyncio.run(client.is_running()):
-        console.print("[green]Akshaya's daemon is already running.[/]")
+        console.print(f"[green]{bot_name()}'s daemon is already running.[/]")
         return 0
     config.state_path().unlink(missing_ok=True)
     log = open(config.daemon_log_path(), "a", encoding="utf-8")
@@ -48,12 +49,12 @@ def daemon_start() -> int:
     else:
         kwargs["start_new_session"] = True
     subprocess.Popen(cmd, **kwargs)
-    with console.status("Starting Akshaya…"):
+    with console.status(f"Starting {bot_name()}…"):
         for _ in range(50):
             time.sleep(0.2)
             if asyncio.run(client.is_running()):
                 st = client.read_state() or {}
-                console.print(f"[green]● Akshaya is running[/] (pid {st.get('pid')}, "
+                console.print(f"[green]● {bot_name()} is running[/] (pid {st.get('pid')}, "
                               f"port {st.get('port')})")
                 return 0
     err.print(f"[red]Daemon didn't start.[/] See {config.daemon_log_path()}")
@@ -62,14 +63,14 @@ def daemon_start() -> int:
 
 def daemon_stop() -> int:
     if not asyncio.run(client.is_running()):
-        console.print("Akshaya's daemon isn't running.")
+        console.print(f"{bot_name()}'s daemon isn't running.")
         config.state_path().unlink(missing_ok=True)
         return 0
     asyncio.run(client.call("shutdown"))
     for _ in range(25):
         time.sleep(0.2)
         if not asyncio.run(client.is_running()):
-            console.print("[yellow]● Akshaya stopped.[/]")
+            console.print(f"[yellow]● {bot_name()} stopped.[/]")
             return 0
     err.print("[red]Daemon didn't stop in time.[/]")
     return 1
@@ -79,10 +80,10 @@ def daemon_status() -> int:
     try:
         st = asyncio.run(client.call("status"))
     except client.DaemonNotRunning:
-        console.print("[red]● Akshaya is not running.[/]  Start it: [bold]akshaya daemon start[/]")
+        console.print(f"[red]● {bot_name()} is not running.[/]  Start it: [bold]akshaya daemon start[/]")
         return 1
     up = st["uptime_s"]
-    console.print(f"[green]● Akshaya is running[/]  v{st['version']}  pid {st['pid']}  "
+    console.print(f"[green]● {bot_name()} is running[/]  v{st['version']}  pid {st['pid']}  "
                   f"up {up // 3600}h {up % 3600 // 60}m")
     console.print(f"  local model: {st['local_model']}")
     keys = "  ".join(f"{p}:{n}" for p, n in st["keys"].items())
@@ -102,7 +103,7 @@ def chat(verbosity: str | None) -> int:
         console.print("[dim]Daemon not running; starting it…[/]")
         if daemon_start() != 0:
             return 1
-    console.print(f"[bold cyan]Akshaya[/] v{__version__}  ·  [dim]/quit to leave, /clear to forget, "
+    console.print(f"[bold cyan]{bot_name()}[/] v{__version__}  ·  [dim]/quit to leave, /clear to forget, "
                   f"/verbose quiet|normal|debug[/]")
     history: list[dict] = []
     try:
@@ -191,7 +192,7 @@ async def _chat_turn(history: list[dict], level: str) -> str | None:
 # ---- watch / log ----------------------------------------------------------
 
 def watch(types: list[str] | None, debug: bool) -> int:
-    console.print("[bold]Akshaya live feed[/]  [dim](Ctrl+C to stop)[/]")
+    console.print(f"[bold]{bot_name()} live feed[/]  [dim](Ctrl+C to stop)[/]")
 
     async def run() -> None:
         async for msg in client.stream("watch", {"types": types or [], "backlog": 10}):
@@ -296,7 +297,7 @@ def init_cmd() -> int:
 
 def notify_cmd(message: str) -> int:
     try:
-        msg = asyncio.run(client.call("notify", {"message": message, "title": "Akshaya"}))
+        msg = asyncio.run(client.call("notify", {"message": message, "title": bot_name()}))
     except client.DaemonNotRunning as e:
         err.print(f"[red]{e}[/]")
         return 1
@@ -550,7 +551,7 @@ def memory_cmd(action: str, args: list[str]) -> int:
         console.print('  akshaya memory add skill "Python, React, Flask"')
         console.print(f"[dim]  kinds: {', '.join(msg['kinds'])}[/]")
     else:
-        table = Table(title="What Akshaya knows about you")
+        table = Table(title=f"What {bot_name()} knows about you")
         table.add_column("id", justify="right")
         table.add_column("kind")
         table.add_column("fact")

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from rich.console import Console
 
+from akshaya.naming import bot_name
 from akshaya import client, config
 
 console = Console(highlight=False)
@@ -48,7 +49,7 @@ def robot_cmd(foreground: bool, no_voice: bool) -> int:
     if os.name == "nt":
         kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
     subprocess.Popen(args, **kw)
-    console.print("[green]🤖 Akshaya is on your screen[/] (bottom right). Click him for the menu, "
+    console.print(f"[green]🤖 {bot_name()} is on your screen[/] (bottom right). Click him for the menu, "
                   "drag him anywhere.")
     if not no_voice:
         cfg = config.load()

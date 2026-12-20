@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
+from akshaya.naming import bot_name
 from akshaya import client, config
 from akshaya.robot.chip import MenuItem, StatusChip, humanize
 from akshaya.robot.radial import RadialMenu
@@ -249,7 +250,7 @@ class Robot(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(W, H)
-        self.setToolTip("Akshaya · click for menu, drag to move")
+        self.setToolTip(f"{bot_name()} · click for menu, drag to move")
         reduced = reduced_motion_enabled()
         self.face = FaceState(reduced_motion=reduced)
         self.bubble = Bubble()
@@ -426,7 +427,7 @@ class Robot(QWidget):
             if d["timer_done"]:
                 self.flash("happy", 4)
                 self.say(f"⏰ Time's up: {d.get('label', 'timer')}. Nice work!", 10)
-                self.tray.showMessage("Akshaya timer", f"Time's up: {d.get('label', '')}",
+                self.tray.showMessage(f"{bot_name()} timer", f"Time's up: {d.get('label', '')}",
                                       QSystemTrayIcon.Information, 8000)
             self.state["timer"] = None
 
@@ -440,8 +441,8 @@ class Robot(QWidget):
         self.face.offline = not ok
         if self.panel is not None:
             self.panel.push_state(self._panel_state())
-        self.setToolTip("Akshaya · click for menu" if ok else
-                        "Akshaya isn't running · click → Start Akshaya")
+        self.setToolTip(f"{bot_name()} · click for menu" if ok else
+                        f"{bot_name()} isn't running · click → Start {bot_name()}")
 
     def on_tick(self) -> None:
         now = time.perf_counter()
@@ -513,7 +514,7 @@ class Robot(QWidget):
         else:
             status = "Ready" + (" · local only" if priv else "")
         main = [
-            MenuItem("\uE945", "Open Akshaya", lambda: self.open_panel("core")),
+            MenuItem("\uE945", f"Open {bot_name()}", lambda: self.open_panel("core")),
             MenuItem("\uE8BD", "Chat", lambda: self.open_panel("chat")),
             MenuItem("\uE715", "Inbox", lambda: self.open_panel("inbox"),
                      hint=str(pending) if pending else ""),
@@ -525,13 +526,13 @@ class Robot(QWidget):
             MenuItem("\uED1A", "Hide for an hour", self.snooze),
             MenuItem("\uE7E8", "Quit robot", QApplication.quit),
         ]
-        quick = ([MenuItem("\uE768", "Start Akshaya", self.start_daemon, accent=True)]
+        quick = ([MenuItem("\uE768", f"Start {bot_name()}", self.start_daemon, accent=True)]
                  if not self.online else [])
         quick += [
             (MenuItem("\uE71A", "Stop focus", lambda: self.link.call("timer", {"action": "stop"}),
                       hint=self.face.timer_text) if timer else
              MenuItem("\uE916", "Focus 25 min", lambda: self._focus(25), hint="mutes alerts")),
-            MenuItem("\uE720", "Talk to Akshaya", self._voice_help,
+            MenuItem("\uE720", f"Talk to {bot_name()}", self._voice_help,
                      hint="hold " + cfg.ask_hotkey.replace("ctrl", "Ctrl").replace("alt", "Alt")
                      .replace("space", "Space")),
             MenuItem("\uE70F", "Quick note", self.capture),
@@ -558,7 +559,7 @@ class Robot(QWidget):
             self.say('Voice is off. Install it: pip install -e ".[voice]"', 8)
 
     def capture(self) -> None:
-        text, ok = QInputDialog.getText(self, "Akshaya · Quick capture",
+        text, ok = QInputDialog.getText(self, f"{bot_name()} · Quick capture",
                                         "One line. Start with 'task:' to make a task card.")
         if ok and text.strip():
             self.link.call("capture", {"text": text},
@@ -575,7 +576,7 @@ class Robot(QWidget):
         args = [str(exe), "daemon", "start"] if exe.exists() else \
             [sys.executable, "-m", "akshaya", "daemon", "start"]
         subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        self.say("Starting Akshaya…", 3)
+        self.say(f"Starting {bot_name()}…", 3)
 
     # ---- tray ----------------------------------------------------------------
 
@@ -586,11 +587,11 @@ class Robot(QWidget):
         FaceState().paint(p, 64, 64)
         p.end()
         tray = QSystemTrayIcon(QIcon(pm), self)
-        tray.setToolTip("Akshaya")
+        tray.setToolTip(f"{bot_name()}")
         tray.activated.connect(lambda r: (self.show(), self.raise_()))
         menu = QMenu()
         menu.addAction("Show robot", lambda: (self.show(), self.raise_()))
-        menu.addAction("Open Akshaya", lambda: self.open_panel("activity"))
+        menu.addAction(f"Open {bot_name()}", lambda: self.open_panel("activity"))
         menu.addAction("Quit robot", QApplication.quit)
         tray.setContextMenu(menu)
         tray.show()

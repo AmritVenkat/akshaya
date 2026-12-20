@@ -46,7 +46,7 @@ function renderLock() {
   $("#vaultAdd").hidden = true; $("#vaultLock").hidden = true; $("#vaultSearch").closest("label").hidden = true;
   $("#vaultCats").replaceChildren();
   $("#vaultSub").textContent = first
-    ? "Choose a passcode. Your files are encrypted with it, and nobody, Akshaya included, can open them without it."
+    ? `Choose a passcode. Your files are encrypted with it, and nobody, ${BOT} included, can open them without it.`
     : "Locked. Your files are encrypted on this laptop.";
   const msg = el("p", { class: "vlock-msg", role: "status" });
   const fields = first ? [passField("New passcode", "vp1"), passField("Type it again", "vp2")] : [passField("Passcode", "vp1")];

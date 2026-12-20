@@ -227,6 +227,13 @@ connected the note is still written and the card ends as `partial`.
 In chat, "remind me to …", "add a task …" or "put … on my calendar" make a card instead of
 writing anything.
 
+### Your bot's name
+
+Profile → Edit profile → **Your bot's name**. It can be 1 to 24 letters, digits, spaces,
+. ' or -. The new name shows right away in chat replies, the window and intro, the robot's
+menu and tooltip, phone pushes and the CLI. Leave it empty to go back to Akshaya. The
+`akshaya` command and the `~/.akshaya` folder keep their names so nothing breaks.
+
 ### Morning drop
 
 One push every morning at 8 (`[morning] hour`):

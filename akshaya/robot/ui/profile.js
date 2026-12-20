@@ -18,6 +18,7 @@ async function loadProfile() {
   const [p, v] = await Promise.all([once("profile_get", {}), once("vault_list", {})]);
   if (p.type !== "profile") { $("#profile").replaceChildren(problem({ error: p.message })); return; }
   prof = p.profile; profAuto = p.auto;
+  applyBot(prof.bot_name);
   profVault = v.type === "vault" ? v.items : [];
   renderProfile();
 }
@@ -78,11 +79,13 @@ function renderProfile() {
   const card = el("div", { class: "hud id-card" }, el("div", { class: "hex", text: initials }));
   if (profEdit) {
     card.append(el("div", { class: "form-grid", style: "grid-column:2" },
-      input(p, "name", "Name"), input(p, "headline", "Headline", { ph: "CS student · Python and AI" }), input(p, "location", "Location")));
+      input(p, "name", "Name"), input(p, "headline", "Headline", { ph: "CS student · Python and AI" }), input(p, "location", "Location"),
+      input(p, "bot_name", "Your bot's name", { ph: "Akshaya" })));
   } else {
     card.append(
       el("div", { class: "id-name", text: p.name || "Add your name" }),
       el("div", { class: "id-head", text: p.headline || "Press Edit profile to fill this in." }),
+      el("div", { class: "id-meta" }, el("span", { text: `Your bot: ${BOT}` })),
       el("div", { class: "id-meta" }, p.location ? el("span", { text: p.location }) : null,
         ...p.links.filter((l) => l.url).map((l) => el("a", { class: "linkchip", dataset: { url: l.url }, text: l.label || l.url })),
         p.resume_vault_id && vaultName(p.resume_vault_id)
@@ -97,7 +100,7 @@ function renderProfile() {
   for (const s of profAuto.stack) chips.append(el("span", { class: "tech", title: `used in ${s.repos} repo${s.repos === 1 ? "" : "s"}` }, s.name, el("small", { text: `×${s.repos}` })));
   p.stack.forEach((s, i) => chips.append(el("span", { class: "tech mine" }, s.name,
     profEdit ? el("button", { "aria-label": "Remove " + s.name, text: "✕", onclick: () => { p.stack.splice(i, 1); renderProfile(); } }) : null)));
-  if (!chips.children.length) chips.append(el("p", { class: "note", text: "Nothing detected yet. Akshaya scans your git repos every night; you can also add tech yourself." }));
+  if (!chips.children.length) chips.append(el("p", { class: "note", text: `Nothing detected yet. ${BOT} scans your git repos every night; you can also add tech yourself.` }));
   st.append(chips);
   if (profEdit) {
     const add = el("input", { class: "inl", style: "width:min(340px,100%)", placeholder: "Add tech and press Enter (e.g. Docker)" });
@@ -176,7 +179,7 @@ function startEdit() {
 
 function saveProfile() {
   call("profile_save", { profile: draft }, (m) => {
-    if (m.type === "profile") { prof = m.profile; profEdit = false; renderProfile(); }
+    if (m.type === "profile") { prof = m.profile; profEdit = false; applyBot(prof.bot_name); renderProfile(); }
   });
 }
 
