@@ -232,7 +232,7 @@ def test_add_hackathons_to_inbox_only_with_real_links(monkeypatch):
     import akshaya.agent as agent_mod
 
     extracted = _json.dumps([
-        {"name": "SunnyHacks Jan 2027", "url": "https://sunnyhacks-jan-2027.devpost.com/",
+        {"name": "**SunnyHacks Jan 2027**", "url": "&lt;https://sunnyhacks-jan-2027.devpost.com/&gt;",
          "deadline": "2099-01-31", "theme": "fresh start", "mode": "online"},
         {"name": "Made Up Hack", "url": "https://fake.example.com/h", "deadline": "2099-02-01",
          "theme": "", "mode": None}])
@@ -260,3 +260,10 @@ def test_add_hackathons_to_inbox_only_with_real_links(monkeypatch):
     # "inbox" alone never fetches Gmail
     assert not agent_mod.MAIL_INTENT.search("add these to the inbox")
     log.close()
+
+
+def test_json_objects_survives_cut_off_replies():
+    from akshaya.agent import _json_objects
+
+    raw = '```json\n[{"name": "A {x}", "url": "u"}, {"name": "B", "url": "v"}, {"name": "C", "ur'
+    assert [o["name"] for o in _json_objects(raw)] == ["A {x}", "B"]

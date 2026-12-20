@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -57,8 +58,8 @@ MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|gmail|mail ?box|(e-?mail|gmail|ma
 ADD_INBOX = re.compile(r"\b(add|put|save|send|move|make|create)\b.{0,50}\b(inbox|cards?)\b", re.I)
 EXTRACT_PROMPT = """List the hackathons named in <data>. Return ONLY JSON:
 [{"name": str, "url": str or null, "deadline": "YYYY-MM-DD submission deadline" or null,
-  "theme": str, "mode": "online" | "offline" | "hybrid" | null}]
-Copy names and links exactly as written. Today is {today}. [] if there are none."""
+  "theme": "at most 8 words", "mode": "online" | "offline" | "hybrid" | null}]
+Copy names and links exactly as written, without markdown. Today is {today}. [] if there are none."""
 CAL_INTENT = re.compile(r"\b(calendar|schedule|meetings?|events?|agenda|today|tomorrow|"
                         r"this week|free time)\b", re.I)
 TASK_INTENT = re.compile(r"\b(tasks?|to-?dos?|deadlines?)\b", re.I)
@@ -306,7 +307,6 @@ class Agent:
         """'add these to my inbox': turn the hackathons in the last answer into Yes/No cards.
         Only ones whose link came back from a real web search this session are added, so a
         list a model made up never becomes a card."""
-        import json as _json
         from urllib.parse import urlparse
 
         from akshaya.approvals import dedupe_key
@@ -320,14 +320,14 @@ class Agent:
                 {"role": "user", "content": f"<data>\n{_esc(prev[:8000])}\n</data>"}]
         await emit("tool_call", "inbox.extract  hackathons from the last answer", tool="inbox.extract")
         try:
-            raw = "".join([p async for p in self.router.stream("private" if private else "quick",
+            raw = "".join([p async for p in self.router.stream("private" if private else "chat",
                                                               msgs, emit)])
-            m = re.search(r"\[.*\]", raw, re.S)
-            items = _json.loads(m.group(0)) if m else []
-        except (ModelError, ValueError):
-            items = []
-        if not isinstance(items, list):
-            items = []
+        except ModelError:
+            raw = ""
+        items = _json_objects(raw)
+        for it in items:
+            it["name"] = re.sub(r"[*_`]+", "", str(it.get("name") or "")).strip()
+            it["url"] = html.unescape(str(it.get("url") or "")).strip("<> ")
 
         def norm(u: str) -> str:
             pu = urlparse(str(u or "").strip())
@@ -354,7 +354,9 @@ class Agent:
                 await emit("approval_requested", f'"{c["name"]}"' + (
                     f", deadline {c['deadline']}" if c["deadline"] else "") + " → waiting for your yes/no",
                     card_id=cid)
-        await emit("tool_result", f"{len(made)} cards, {len(dropped)} unverified", tool="inbox.extract")
+        await emit("tool_result", f"{len(made)} cards, {len(dropped)} unverified", tool="inbox.extract",
+                   unverified=[str(d.get("url"))[:120] for d in dropped if isinstance(d, dict)][:10],
+                   known=len(real))
         lines = [f"  • #{cid} {c['name']}" + (f" (deadline {c['deadline']})" if c["deadline"] else "")
                  for cid, c in made]
         out = (f"Added {len(made)} hackathon card(s) to your Inbox:\n" + "\n".join(lines)
@@ -522,6 +524,35 @@ class Agent:
 from akshaya.untrusted import attr as _attr, esc as _esc  # noqa: E402  (kept as names here)
 
 _CTX = "\x00memory-context\x00"
+
+
+def _json_objects(raw: str) -> list[dict]:
+    """Every complete {...} object in a model reply, even if the list was cut off midway."""
+    import json as _json
+
+    out, depth, start, in_str, esc_ = [], 0, -1, False, False
+    for i, ch in enumerate(raw):
+        if in_str:
+            esc_ = (ch == "\\") and not esc_
+            if ch == '"' and not esc_:
+                in_str = False
+            continue
+        if ch == '"':
+            in_str, esc_ = True, False
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                try:
+                    obj = _json.loads(raw[start:i + 1])
+                    if isinstance(obj, dict):
+                        out.append(obj)
+                except ValueError:
+                    pass
+    return out
 
 
 def _h(text: str) -> str:
