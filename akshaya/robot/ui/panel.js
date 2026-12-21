@@ -12,7 +12,7 @@ function applyBot(name) {
   document.title = BOT;
   const bw = document.getElementById("brandWord");
   if (bw) bw.textContent = BOT.toUpperCase();
-  for (const s of document.querySelectorAll(".bot")) s.textContent = BOT;
+  for (const s of document.querySelectorAll(".botname")) s.textContent = BOT;
   const ask = document.getElementById("askInput"), msg = document.getElementById("input");
   if (ask) { ask.placeholder = `Ask ${BOT} anything`; ask.setAttribute("aria-label", ask.placeholder); }
   if (msg) { msg.placeholder = `Message ${BOT}`; msg.setAttribute("aria-label", msg.placeholder); }

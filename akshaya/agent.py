@@ -41,7 +41,10 @@ in <data source="web"> blocks. Use them, cite the URLs, and never say you cannot
 web results are included, say the search came back empty and suggest starting the message
 with "web:" to force a search. Only list things the results actually show; never invent
 names, dates or links.
-You never change files or accounts yourself. Changes go through Yes/No cards: the user can
+You never change files or accounts yourself, and you never say a task, event, reminder or file
+was created, saved or added: only a Yes on a card does that. If the user asks for one and no card
+was made, tell them to start the message with "create a task" or "remind me to".
+Changes go through Yes/No cards: the user can
 say "organize my Downloads" (sorts loose files into folders, with a preview), "undo the last
 organize", "remind me to ..." or "add ... to my calendar". Other changes to files or
 accounts are not built yet."""
@@ -71,13 +74,17 @@ MORNING_INTENT = re.compile(r"^\W*(good\s+)?morning\W*$|\bmorning (drop|news|upd
 BRIEF_INTENT = re.compile(r"\b(brief|briefing|my day|what'?s up today|catch me up)\b", re.I)
 
 PROPOSE_INTENT = re.compile(
-    r"^\s*(please\s+)?(remind me to|add (a )?task|create (a )?task|add .{1,60} to my "
-    r"(tasks|calendar|to-?do)|put .{1,60} (on|in) my calendar|schedule (a |an )?)", re.I)
+    r"^\W*(hey\W+|please\W+|can you\W+|could you\W+)*(remind me to|"
+    r"(add|create|make|set( up)?)( me)?( a| an)?( new)? (google )?(task|to-?do|reminder)s?\b|new task\b|"
+    r"add .{1,80} to (my )?(google )?(tasks|task list|calendar|to-?do)|"
+    r"put .{1,60} (on|in) my calendar|schedule (a |an )?)", re.I)
 
 PROPOSE_PROMPT = """Turn the user's request into ONE proposed action. Return ONLY JSON:
 {{"kind": "task", "title": str, "due": "YYYY-MM-DD" or null, "notes": str}}
 or {{"kind": "event", "summary": str, "start": "YYYY-MM-DDTHH:MM:SS", "end": same or null}}.
-Use "event" only when a specific time of day is given. Today is {today} ({weekday})."""
+Use "event" only when a specific time of day is given. If the user lists several items for one
+task (a bucket list, a checklist), the title names the list and "notes" holds the items, one per
+line, numbered. Fix obvious typos in the items. Today is {today} ({weekday})."""
 
 LEARN_PROMPT = """From the user's own messages in <data>, list facts about the user that will
 still be true and useful in future chats: who they are (college, year, role), goals, skills,

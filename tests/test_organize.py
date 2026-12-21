@@ -267,3 +267,39 @@ def test_json_objects_survives_cut_off_replies():
 
     raw = '```json\n[{"name": "A {x}", "url": "u"}, {"name": "B", "url": "v"}, {"name": "C", "ur'
     assert [o["name"] for o in _json_objects(raw)] == ["A {x}", "B"]
+
+
+def test_task_intent_catches_everyday_wording():
+    from akshaya.agent import PROPOSE_INTENT as P
+
+    for s in ["Create me new task ->  bucket list in the task , the task are 1. a, 2. b",
+              "create a new task: buy milk", "make me a task for the essay", "new task: gym",
+              "hey can you add a task to call mom", "add buy milk to my google tasks",
+              "remind me to submit on Friday", "set a reminder for 5pm"]:
+        assert P.search(s), s
+    for s in ["what tasks do I have", "explain this task to me", "my task list looks long"]:
+        assert not P.search(s), s
+
+
+def test_bucket_list_becomes_one_task_card():
+    import json as _json
+
+    import akshaya.agent as agent_mod
+
+    reply = _json.dumps({"kind": "task", "title": "Bucket list", "due": None,
+                         "notes": "1. Private messaging app\n2. Connecting same network multiple times"})
+    cfg, log, ks, router, mem, ap, hub, model = setup({"Turn the user's request into ONE": reply})
+    agent = Agent(log, router, mem, approvals=ap)
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    asyncio.run(agent.chat([{"role": "user", "content": "Create me new task -> bucket list, "
+                             "1. private messaging app, 2. connecting smae network multiple times"}],
+                           "robot", send))
+    cards = ap.list()
+    assert len(cards) == 1 and cards[0]["kind"] == "task" and cards[0]["title"] == "Bucket list"
+    assert "Private messaging app" in cards[0]["payload"]["notes"]
+    assert agent_mod.PROPOSE_INTENT
+    log.close()
