@@ -20,6 +20,8 @@ DEFAULT_CONFIG = """\
 [models]
 ollama_url = "http://127.0.0.1:11434"
 local = "llama3.2:3b"
+# How long the local model stays in RAM after its last use ("0" = unload at once)
+local_keep_alive = "2m"
 groq = "openai/gpt-oss-120b"
 groq_fast = "openai/gpt-oss-20b"
 gemini = "gemini-flash-latest"
@@ -231,6 +233,7 @@ class Config:
     vault_auto_lock: float = 10.0
     web_search: bool = True
     memory_learn: bool = True
+    local_keep_alive: str = "2m"
     morning_hour: int = 8
     news_topics: list = field(default_factory=lambda: ["AI", "LLMs", "Python", "developer tools",
                                                        "open source", "startups India"])
@@ -349,6 +352,7 @@ def load() -> Config:
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),
         memory_learn=bool(raw.get("memory", {}).get("learn", True)),
+        local_keep_alive=str(m.get("local_keep_alive", "2m")),
         morning_hour=int(raw.get("morning", {}).get("hour", sh.get("brief_hour", 8))),
         news_topics=[str(x) for x in raw.get("morning", {}).get("news_topics", Config().news_topics)],
         news_count=int(raw.get("morning", {}).get("news_count", 5)),

@@ -52,7 +52,19 @@ def checks() -> list[tuple[str, str, str, str]]:
         f"running (pid {st.get('pid')}, port {st.get('port')})" if running else "not running",
         "" if running else "akshaya daemon start")
 
+    local_on = True
     try:
+        import json as _json
+        import sqlite3
+
+        with sqlite3.connect(str(config.db_path())) as db:
+            row = db.execute("SELECT v FROM settings WHERE k='local_model'").fetchone()
+        local_on = _json.loads(row[0]) if row else True
+    except Exception:
+        pass
+    try:
+        if not local_on:
+            raise LookupError
         from akshaya.llm import ollama_models
 
         models = asyncio.run(ollama_models(cfg.ollama_url))
@@ -64,6 +76,9 @@ def checks() -> list[tuple[str, str, str, str]]:
         add(OK if emb else WARN, "embeddings",
             cfg.embed_model if emb else "missing: file search is keyword-only",
             "" if emb else f"ollama pull {cfg.embed_model}")
+    except LookupError:
+        add(OK, "ollama", "off by you (saves RAM); mail and file questions need it",
+            "akshaya local on")
     except Exception:
         add(BAD, "ollama", f"not reachable at {cfg.ollama_url}",
             "install from ollama.com and start it")

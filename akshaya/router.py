@@ -6,6 +6,7 @@
   401  -> key disabled, try next key
   provider over its daily token budget -> skip to next route
   privacy mode -> local only
+  local model off -> Ollama is never called; anything that must stay local is refused
 
 Fallback only happens before the first word is streamed; a mid-answer failure is
 reported, never silently mixed with another model's answer.
@@ -23,6 +24,15 @@ from akshaya.llm import CallStats, ModelError, OllamaChat
 from akshaya.providers import AuthFailed, GeminiChat, GroqChat, ProviderError, RateLimited
 
 Emit = Callable[..., Awaitable[None]]
+
+LOCAL_OFF = ("The local model is off, and this needs it: your mail, files and private chats "
+             "never go to a cloud model. Turn it on in Access → Local model, or run: "
+             "akshaya local on")
+
+
+class LocalOff(ModelError):
+    pass
+
 
 # route name -> provider whose keys it uses
 ROUTE_PROVIDER = {"groq": "groq", "groq-fast": "groq", "gemini": "gemini", "ollama": "ollama"}
@@ -56,7 +66,8 @@ class Router:
         self.keys = keys
         self.settings = Settings(log)
         self.clients = clients or {
-            "ollama": OllamaChat(cfg.ollama_url, cfg.local_model),
+            "ollama": OllamaChat(cfg.ollama_url, cfg.local_model, keep_alive=cfg.local_keep_alive,
+                                 extra_models=(cfg.embed_model,)),
             "groq": GroqChat(cfg.groq_model),
             "groq-fast": GroqChat(cfg.groq_fast_model),
             "gemini": GeminiChat(cfg.gemini_model),
@@ -73,16 +84,38 @@ class Router:
 
     def set_privacy(self, on: bool) -> None:
         self.settings.set("privacy", bool(on))
+        if on:                      # local-only needs the local model
+            self.settings.set("local_model", True)
+
+    @property
+    def local_on(self) -> bool:
+        """The local model (Ollama) may be used. Off frees its RAM; the cloud does the rest."""
+        return bool(self.settings.get("local_model", True))
+
+    def set_local(self, on: bool) -> None:
+        self.settings.set("local_model", bool(on))
+        if not on:
+            self.settings.set("privacy", False)
+
+    def unload_local(self) -> None:
+        """Ask Ollama to drop our models from RAM now (they reload on the next use)."""
+        c = self.clients.get("ollama")
+        if hasattr(c, "unload"):
+            c.unload()
 
     def plan(self, task: str, messages: list[dict]) -> tuple[str, list[str]]:
         if self.privacy or task == "private":
+            if not self.local_on:
+                raise LocalOff(LOCAL_OFF)
             return "private", ["ollama"]
         size = sum(len(m.get("content", "")) for m in messages)
         if task in ("chat", "quick") and size > self.cfg.long_context_chars:
             task = "long"
         routes = self.cfg.routes.get(task) or self.cfg.routes.get("chat") or ["ollama"]
         routes = [r for r in routes if r in self.clients]
-        if "ollama" not in routes:
+        if not self.local_on:
+            routes = [r for r in routes if r != "ollama"]
+        elif "ollama" not in routes:
             routes.append("ollama")  # local is always the last resort
         return task, routes
 
@@ -165,8 +198,11 @@ class Router:
                 self._done(route, client.last_stats, key.label, info)
                 return
 
-        raise ModelError("No model available. " + (failures[-1] if failures else
-                         "Add a key (akshaya keys add groq) or start Ollama."))
+        why = failures[-1] if failures else "Add a key (akshaya keys add groq)" + (
+            " or start Ollama." if self.local_on else ".")
+        if not self.local_on:
+            why += " The local model is off, so there was no fallback (akshaya local on)."
+        raise ModelError("No model available. " + why)
 
     def _done(self, route: str, stats: CallStats, key_label: str, info: dict | None) -> None:
         # no await between the client finishing and here, so its last_stats is this call's

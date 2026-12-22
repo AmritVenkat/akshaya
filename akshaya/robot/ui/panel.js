@@ -617,6 +617,16 @@ function grant(title, why, state, cls) {
 }
 const usable = (ks) => ks.filter((k) => k.available).length;
 
+function localSwitch(on) {
+  const b = el("button", { class: "btn " + (on ? "no" : "yes"), text: on ? "Turn off" : "Turn on" });
+  b.addEventListener("click", () => {
+    b.disabled = true;
+    b.textContent = on ? "Freeing RAM…" : "Turning on…";
+    call("local", { on: !on }, () => loadAccess());
+  });
+  return el("span", { class: "state " + (on ? "on" : "") }, on ? "on " : "off ", b);
+}
+
 async function loadAccess() {
   if (!bridge) return;            // the channel calls showTab again once it is up
   const box = $("#access");
@@ -632,7 +642,10 @@ async function loadAccess() {
       `${usable(a.models.groq)} key${usable(a.models.groq) === 1 ? "" : "s"}`, a.privacy ? "" : "on"),
     grant("Gemini", a.privacy ? "Off while Local only is on" : "Backup when Groq is busy",
       `${usable(a.models.gemini)} key${usable(a.models.gemini) === 1 ? "" : "s"}`, a.privacy ? "" : "on"),
-    grant(`Local model (${a.models.local})`, "Runs on this laptop. Files, mail and private chats always stay here.", "always", "on"),
+    grant(`Local model (${a.models.local})`,
+      a.models.local_on ? "Runs on this laptop. Files, mail and private chats stay here. Uses RAM while busy, frees it after 2 min."
+        : "Off: no RAM used. Chat uses the cloud; mail, file and private questions are refused until you turn it on.",
+      localSwitch(a.models.local_on)),
     grant("Local only", a.privacy_forced ? "Turned on in config.toml" : "Everything stays on this laptop: no cloud AI, no web search",
       a.privacy ? "on" : "off", a.privacy ? "gold" : ""));
   box.append(ai);

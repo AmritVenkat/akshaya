@@ -489,10 +489,17 @@ class Agent:
              "what the user wanted, what was decided, anything to follow up. No preamble."},
             {"role": "user", "content": f"<data>\n{convo}\n</data>"},
         ]
-        # summaries always run locally: the chat may hold mail or file content
+        # summaries run locally: the chat may hold mail or file content. With the local model
+        # off, a chat that stayed on the cloud is summarized there; a private one is skipped.
+        private = any(m["role"] == "assistant" and self._was_private(m["content"]) for m in turns)
+        task = "private"
+        if not self.router.local_on:
+            if private:
+                return None
+            task = "quick"
         info: dict = {}
         try:
-            text = "".join([p async for p in self.router.stream("private", prompt, emit, info)])
+            text = "".join([p async for p in self.router.stream(task, prompt, emit, info)])
         except ModelError as e:
             await emit("error", f"summary failed: {e}", ok=False)
             return None
@@ -501,7 +508,6 @@ class Agent:
                    f"  task=summary  tokens={_k(st.total_tokens)}  {st.duration_s:.1f}s",
                    provider=st.provider, model=st.model, key_label=info["key"],
                    task="summary", prompt_tokens=st.prompt_tokens, output_tokens=st.output_tokens)
-        private = any(m["role"] == "assistant" and self._was_private(m["content"]) for m in turns)
         sid = self.memory.add_summary(text, run_id, private=private)
         await emit("file_write", f"memory: chat summary #{sid}", target="memory.summaries")
         if self.learn_on and not private:
@@ -522,7 +528,9 @@ class Agent:
                   {"role": "user", "content": f"<data>\n{said}\n</data>"}]
         info: dict = {}
         try:
-            raw = "".join([p async for p in self.router.stream("private", prompt, emit, info)])
+            # only your own words from a chat that stayed on the cloud reach this point
+            task = "private" if self.router.local_on else "quick"
+            raw = "".join([p async for p in self.router.stream(task, prompt, emit, info)])
             m = re.search(r"\[.*\]", raw, re.S)
             items = _json.loads(m.group(0)) if m else []
         except (ModelError, ValueError):

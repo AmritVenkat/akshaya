@@ -114,10 +114,15 @@ class FileIndex:
 
     # ---- embeddings ----------------------------------------------------
 
+    enabled = True   # False while the local model is off: search falls back to keywords
+
     def embed(self, texts: list[str]) -> list[list[float]] | None:
+        if not self.enabled:
+            return None
         try:
             r = httpx.post(f"{self.ollama_url}/api/embed",
-                           json={"model": self.embed_model, "input": texts}, timeout=120)
+                           json={"model": self.embed_model, "input": texts, "keep_alive": "2m"},
+                           timeout=120)
             if r.status_code != 200:
                 return None
             return r.json().get("embeddings")

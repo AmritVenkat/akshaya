@@ -49,6 +49,7 @@ class Daemon:
         self.memory = Memory(self.log._db, self.log._lock)
         self.files = FileIndex(self.log._db, self.log._lock, cfg.file_roots, cfg.ollama_url,
                                cfg.embed_model)
+        self.files.enabled = self.router.local_on
         self.hub = Hub(cfg, self.keys, self.log)
         self.approvals = Approvals(self.log._db, self.log._lock)
         self.vault = Vault(auto_lock_minutes=cfg.vault_auto_lock)
@@ -572,7 +573,7 @@ class Daemon:
             "privacy": self.router.privacy,
             "privacy_forced": self.cfg.privacy,
             "models": {"groq": keys("groq"), "gemini": keys("gemini"),
-                       "local": self.cfg.local_model},
+                       "local": self.cfg.local_model, "local_on": self.router.local_on},
             "google": {"client_file": gg.client_file().exists(), "connected": gg.is_connected(),
                        "scopes": list(gg.SCOPES)},
             "github": keys("github"),
@@ -695,9 +696,23 @@ class Daemon:
         self.log.emit("system", "google sign-in removed from this laptop", trigger="you")
         await send({"type": "ok", "message": "Google disconnected on this laptop."})
 
+    async def _m_local(self, params, send, reader) -> None:
+        """Turn the local model (Ollama) on or off. Off unloads it from RAM at once; mail,
+        file and private questions are then refused instead of going to the cloud."""
+        if "on" in params:
+            on = bool(params["on"])
+            self.router.set_local(on)
+            self.files.enabled = on
+            if not on:
+                await asyncio.to_thread(self.router.unload_local)
+            self.log.emit("system", "local model " + ("on" if on else "OFF: unloaded from RAM; "
+                          "mail, file and private questions need it"), trigger="you")
+        await send({"type": "local", "on": self.router.local_on, "privacy": self.router.privacy})
+
     async def _m_privacy(self, params, send, reader) -> None:
         if "on" in params:
             self.router.set_privacy(bool(params["on"]))
+            self.files.enabled = self.router.local_on
             self.log.emit("system", f"privacy mode {'ON: local only' if self.router.privacy else 'off'}",
                           trigger="you")
         await send({"type": "privacy", "on": self.router.privacy,

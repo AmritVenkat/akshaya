@@ -133,3 +133,27 @@ def test_keystore_never_stores_secret_in_sqlite():
     raw = config.db_path().read_bytes()
     assert b"supersecret" not in raw
     assert ks.secret("groq", "k") == "gsk_supersecretvalue1234567890"
+
+
+
+def test_local_model_off_never_calls_ollama():
+    import pytest
+
+    from akshaya.llm import ModelError
+    from akshaya.router import LocalOff
+
+    r, c, _ = setup(groq_behaviour={"secret-g1": "500", "secret-g2": "500"}, gemini_keys=())
+    r.set_local(False)
+    assert r.local_on is False and r.privacy is False
+    task, routes = r.plan("chat", MSGS)
+    assert "ollama" not in routes
+    with pytest.raises(LocalOff):
+        run(r, "private")
+    with pytest.raises(ModelError) as e:     # cloud failed and local is off: say so, don't use it
+        run(r, "chat")
+    assert "local model is off" in str(e.value)
+    assert c["ollama"].calls == 0
+    # local-only mode turns the local model back on
+    r.set_privacy(True)
+    assert r.local_on and r.plan("chat", MSGS)[1] == ["ollama"]
+    r.log.close()

@@ -500,6 +500,22 @@ def keys_test(provider: str | None, label: str | None) -> int:
     return 1 if bad else 0
 
 
+def local_cmd(action: str) -> int:
+    params = {} if action == "status" else {"on": action == "on"}
+    try:
+        msg = asyncio.run(client.call("local", params))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+    if msg["on"]:
+        console.print("[green]Local model on[/]: mail, files and private chats run on this laptop. "
+                      "It frees its RAM after 2 minutes idle.")
+    else:
+        console.print("[yellow]Local model off[/]: unloaded, no RAM used. Chat uses the cloud; mail, "
+                      "file and private questions are refused until: akshaya local on")
+    return 0
+
+
 def privacy_cmd(action: str) -> int:
     params = {} if action == "status" else {"on": action == "on"}
     try:
@@ -715,6 +731,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_parsers(sub)
     add_robot(sub)
 
+    lo = sub.add_parser("local", help="turn the local model (Ollama) on or off to save RAM")
+    lo.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
     pv = sub.add_parser("privacy", help="force everything onto the local model")
     pv.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
@@ -781,6 +799,8 @@ def main(argv: list[str] | None = None) -> int:
         return files_cmd(args.action, args.query, args.full)
     if args.cmd == "privacy":
         return privacy_cmd(args.action)
+    if args.cmd == "local":
+        return local_cmd(args.action)
     if args.cmd == "daemon":
         if args.action == "run":
             from akshaya.daemon import run_foreground

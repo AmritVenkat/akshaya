@@ -41,11 +41,27 @@ class ModelError(RuntimeError):
 class OllamaChat:
     provider = "ollama"
 
-    def __init__(self, url: str, model: str, timeout: float = 300.0):
+    def __init__(self, url: str, model: str, timeout: float = 300.0, keep_alive: str = "2m",
+                 extra_models: tuple = ()):
         self.url = url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.keep_alive = keep_alive          # Ollama frees the RAM after this much idle time
+        self.extra_models = extra_models      # e.g. the embedding model, unloaded together
         self._stats = CallStats(self.provider, model)
+
+    def unload(self) -> None:
+        """Drop the models from RAM now. Errors are ignored: Ollama may not be running."""
+        import httpx
+
+        for m in (self.model, *self.extra_models):
+            for path, body in (("/api/generate", {"model": m, "keep_alive": 0}),
+                               ("/api/embed", {"model": m, "input": "", "keep_alive": 0})):
+                try:
+                    if httpx.post(self.url + path, json=body, timeout=10).status_code == 200:
+                        break
+                except httpx.HTTPError:
+                    break
 
     @property
     def last_stats(self) -> CallStats:
@@ -54,7 +70,8 @@ class OllamaChat:
     async def stream(self, messages: list[dict]) -> AsyncIterator[str]:
         self._stats = CallStats(self.provider, self.model)
         started = time.perf_counter()
-        body = {"model": self.model, "messages": messages, "stream": True}
+        body = {"model": self.model, "messages": messages, "stream": True,
+                "keep_alive": self.keep_alive}
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 async with client.stream("POST", f"{self.url}/api/chat", json=body) as resp:
