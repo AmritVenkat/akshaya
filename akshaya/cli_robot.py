@@ -29,6 +29,25 @@ def _pythonw() -> str:
 
 # ---- robot ------------------------------------------------------------------
 
+def robot_pid_path() -> Path:
+    return config.home() / "robot.pid"
+
+
+def robot_stop() -> bool:
+    """Close the robot started by `akshaya robot` (and its window). True if one was running."""
+    p = robot_pid_path()
+    try:
+        pid = int(p.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    p.unlink(missing_ok=True)
+    if os.name != "nt":
+        return False
+    r = subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    return r.returncode == 0
+
+
 def robot_cmd(foreground: bool, no_voice: bool) -> int:
     try:
         import PySide6  # noqa: F401
@@ -48,7 +67,8 @@ def robot_cmd(foreground: bool, no_voice: bool) -> int:
     kw: dict = {"stdout": log, "stderr": log, "stdin": subprocess.DEVNULL}
     if os.name == "nt":
         kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
-    subprocess.Popen(args, **kw)
+    proc = subprocess.Popen(args, **kw)
+    robot_pid_path().write_text(str(proc.pid), encoding="utf-8")
     console.print(f"[green]🤖 {bot_name()} is on your screen[/] (bottom right). Click him for the menu, "
                   "drag him anywhere.")
     if not no_voice:

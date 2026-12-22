@@ -703,8 +703,13 @@ class Daemon:
             on = bool(params["on"])
             self.router.set_local(on)
             self.files.enabled = on
-            if not on:
+            from akshaya import ollama_ctl
+
+            if on:
+                await asyncio.to_thread(ollama_ctl.start)
+            else:
                 await asyncio.to_thread(self.router.unload_local)
+                await asyncio.to_thread(ollama_ctl.stop)
             self.log.emit("system", "local model " + ("on" if on else "OFF: unloaded from RAM; "
                           "mail, file and private questions need it"), trigger="you")
         await send({"type": "local", "on": self.router.local_on, "privacy": self.router.privacy})

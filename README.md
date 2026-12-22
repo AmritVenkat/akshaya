@@ -17,8 +17,11 @@ projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, an
 git clone https://github.com/AmritVenkat/akshaya; cd akshaya
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 akshaya keys add groq      # paste a free key from console.groq.com (hidden input)
-akshaya robot
+akshaya start             # daemon + robot + Ollama; `akshaya stop` closes all three
 ```
+
+`akshaya start` starts Ollama only while the local model is on (`akshaya local on|off`):
+with it off, nothing local runs and Ollama uses no RAM.
 
 `install.ps1` makes the venv, installs Akshaya with the robot and voice extras, pulls the
 local models, runs `akshaya init`, puts `akshaya` on your PATH, starts the daemon and runs

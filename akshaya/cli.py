@@ -500,6 +500,40 @@ def keys_test(provider: str | None, label: str | None) -> int:
     return 1 if bad else 0
 
 
+def start_cmd(no_robot: bool) -> int:
+    """One command for everything: daemon, Ollama (if the local model is on), robot."""
+    from akshaya import ollama_ctl
+
+    rc = daemon_start()
+    if rc:
+        return rc
+    try:
+        local_on = asyncio.run(client.call("local", {})).get("on", True)
+    except Exception:
+        local_on = True
+    if local_on:
+        console.print(f"Ollama: {ollama_ctl.start()}")
+    else:
+        console.print("Ollama: not started (local model is off; akshaya local on)")
+    if no_robot:
+        return 0
+    from akshaya.cli_robot import robot_cmd
+
+    return robot_cmd(False, False)
+
+
+def stop_cmd() -> int:
+    """Close the robot, stop the daemon and quit Ollama."""
+    from akshaya import ollama_ctl
+    from akshaya.cli_robot import robot_stop
+
+    if robot_stop():
+        console.print("Robot closed.")
+    rc = daemon_stop()
+    console.print(f"Ollama: {ollama_ctl.stop()}")
+    return rc
+
+
 def local_cmd(action: str) -> int:
     params = {} if action == "status" else {"on": action == "on"}
     try:
@@ -509,9 +543,9 @@ def local_cmd(action: str) -> int:
         return 1
     if msg["on"]:
         console.print("[green]Local model on[/]: mail, files and private chats run on this laptop. "
-                      "It frees its RAM after 2 minutes idle.")
+                      "Ollama started; it frees its RAM after 2 minutes idle.")
     else:
-        console.print("[yellow]Local model off[/]: unloaded, no RAM used. Chat uses the cloud; mail, "
+        console.print("[yellow]Local model off[/]: Ollama quit, no RAM used. Chat uses the cloud; mail, "
                       "file and private questions are refused until: akshaya local on")
     return 0
 
@@ -731,6 +765,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_parsers(sub)
     add_robot(sub)
 
+    st = sub.add_parser("start", help="start everything: daemon, robot, Ollama")
+    st.add_argument("--no-robot", action="store_true", help="don't show the robot")
+    sub.add_parser("stop", help="stop everything: robot, daemon, Ollama")
     lo = sub.add_parser("local", help="turn the local model (Ollama) on or off to save RAM")
     lo.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
     pv = sub.add_parser("privacy", help="force everything onto the local model")
@@ -801,6 +838,10 @@ def main(argv: list[str] | None = None) -> int:
         return privacy_cmd(args.action)
     if args.cmd == "local":
         return local_cmd(args.action)
+    if args.cmd == "start":
+        return start_cmd(args.no_robot)
+    if args.cmd == "stop":
+        return stop_cmd()
     if args.cmd == "daemon":
         if args.action == "run":
             from akshaya.daemon import run_foreground
