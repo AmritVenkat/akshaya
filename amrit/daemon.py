@@ -725,11 +725,18 @@ class Daemon:
 
     async def _m_watch(self, params, send, reader) -> None:
         types = set(params.get("types") or [])
+        human = bool(params.get("human"))   # add a plain-English line (the Tauri window)
+        if human:
+            from amrit.humanize import humanize
+
+        def out(ev: dict) -> dict:
+            return {**ev, "human": humanize(ev)} if human else ev
+
         q = self.log.subscribe()
         try:
             for ev in self.log.query(limit=int(params.get("backlog", 10))):
                 if not types or ev["type"] in types:
-                    await send({"type": "event", "event": ev})
+                    await send({"type": "event", "event": out(ev)})
             while True:
                 try:
                     ev = await asyncio.wait_for(q.get(), HEARTBEAT_S)
@@ -737,9 +744,22 @@ class Daemon:
                     await send({"type": "heartbeat"})  # also detects a closed watcher
                     continue
                 if not types or ev["type"] in types:
-                    await send({"type": "event", "event": ev})
+                    await send({"type": "event", "event": out(ev)})
         finally:
             self.log.unsubscribe(q)
+
+    async def _m_setup_state(self, params, send, reader) -> None:
+        """What is connected, for the window's setup hints. No secrets, only yes/no."""
+        from amrit.connectors import google as gg
+
+        await send({"type": "setup_state", "google_client": gg.client_file().exists(),
+                    "google": await asyncio.to_thread(gg.is_connected),
+                    "ntfy": bool(self.cfg.ntfy_topic)})
+
+    async def _m_sys_stats(self, params, send, reader) -> None:
+        from amrit.robot import sysinfo   # ctypes only, no Qt
+
+        await send({"type": "sys_stats", **await asyncio.to_thread(sysinfo.snapshot)})
 
     async def _m_log(self, params, send, reader) -> None:
         try:

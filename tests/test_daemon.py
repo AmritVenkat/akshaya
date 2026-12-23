@@ -111,3 +111,20 @@ def test_watch_receives_live_events():
         assert [e["type"] for e in got] == ["user_input", "plan", "plan", "model_call"]  # tool choice, then model route
 
     run_with_daemon(fn)
+
+
+def test_window_helpers_for_the_tauri_app(monkeypatch):
+    from amrit.connectors import google as gg
+
+    monkeypatch.setattr(gg, "is_connected", lambda: False)
+
+    async def fn():
+        st = await client.call("setup_state")
+        assert st["type"] == "setup_state" and st["google"] is False and "ntfy" in st
+        assert set(await client.call("sys_stats")) >= {"type", "cpu", "mem", "battery"}
+        async for m in client.stream("watch", {"backlog": 5, "human": True}):
+            if m["type"] == "event":
+                assert isinstance(m["event"]["human"], str) and m["event"]["human"]
+                break
+
+    run_with_daemon(fn)

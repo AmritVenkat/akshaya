@@ -15,6 +15,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - Older names (`akshaya`, `buddy`) are migrated once: data folder in `config.home()`, db file in `db_path()`, keyring entries via `LEGACY_SERVICES`, autostart via `LEGACY_RUN_NAMES`, PATH and shim in `init`. The vault AAD labels `akshaya-vault-*` are bound into existing vaults: never rename them.
 - `amrit/profile.py` profile.json (clean/validate, auto stack from scanned repos); `amrit/vault.py` encrypted vault (scrypt-wrapped data key in `lock.json`, AES-GCM chunked blobs in `data/`, encrypted `index.enc`, decrypted copies only in `.open/`, wiped on lock), remove = move to `.trash`.
 - `amrit/untrusted.py` `esc`/`attr` for anything inside `<data>`; `doctor.py` setup checks; `install.ps1` one-command install; `docs/ARCHITECTURE.md` diagram.
+- `desktop/` Tauri app (Rust, replacing the Qt UI step by step; build: `cargo build` in `desktop/`, MSVC toolchain pinned by `rust-toolchain.toml`). `src/daemon.rs` reads the token from `~/.amrit/daemon.json` (never sent to the page); `src/main.rs` keeps the same `ALLOWED` list as `panel.py`, does vault file picking/opening in Rust. It serves `amrit/robot/ui/`; `tauri-bridge.js` stands in for QWebChannel there. `amrit/humanize.py` gives events their plain-English line (daemon `watch` with `human: true`).
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
 - Runtime data lives in `~/.amrit` (override with `AMRIT_HOME`; tests do).
 
