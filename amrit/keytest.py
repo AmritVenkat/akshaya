@@ -31,6 +31,12 @@ def check_key(provider: str, secret: str, cfg) -> tuple[bool, str]:
                           headers={"X-Subscription-Token": secret, "Accept": "application/json"},
                           timeout=20)
             return r.status_code == 200, f"HTTP {r.status_code}"
+        if provider == "telegram":
+            try:
+                r = httpx.get(f"https://api.telegram.org/bot{secret}/getMe", timeout=15)
+            except httpx.HTTPError as e:   # the URL holds the token: never print it
+                return False, f"network error: {type(e).__name__}"
+            return r.status_code == 200, f"HTTP {r.status_code}"
         if provider == "github":
             r = httpx.get("https://api.github.com/user",
                           headers={"Authorization": f"Bearer {secret}"}, timeout=15)

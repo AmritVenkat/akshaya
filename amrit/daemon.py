@@ -40,8 +40,10 @@ HEARTBEAT_S = 15
 
 class Daemon:
     def __init__(self, cfg: config.Config, clients: dict | None = None,
-                 keys: KeyStore | None = None):
+                 keys: KeyStore | None = None, telegram_http=None):
         self.cfg = cfg
+        self.telegram = None            # phone chat, set up in start()
+        self._telegram_http = telegram_http
         from amrit.redact import add_secret
 
         add_secret(cfg.ntfy_topic)
@@ -103,6 +105,8 @@ class Daemon:
             self._spawn(self._keep_awake())
         if self.cfg.ntfy_topic and self.cfg.phone_approvals:
             self._spawn(self._phone_loop())
+        if self.setup_telegram():
+            self._spawn(self._telegram_loop())
         return port
 
     async def serve_forever(self) -> None:
@@ -119,6 +123,8 @@ class Daemon:
                 pass
         for t in list(self._tasks):
             t.cancel()
+        if self.telegram:
+            await self.telegram.bot.close()
         self.log.emit("system", "daemon stopped")
         try:
             st = json.loads(config.state_path().read_text(encoding="utf-8"))
@@ -341,6 +347,74 @@ class Daemon:
                 self.log.emit("system", f"phone poll: {type(e).__name__}", ok=False)
             await asyncio.sleep(20)
 
+    # ---- phone chat (Telegram) ----------------------------------------
+
+    def setup_telegram(self) -> bool:
+        """Create the phone chat if it is enabled and a bot token is in the keyring."""
+        if not self.cfg.telegram_enabled:
+            return False
+        try:
+            token = next((s for k in self.keys.list("telegram") if not k.disabled
+                          if (s := self.keys.secret("telegram", k.label))), None)
+        except Exception as e:  # a locked keyring must not stop the daemon
+            self.log.emit("error", f"phone chat: keyring: {type(e).__name__}", ok=False)
+            return False
+        if not token:
+            return False
+        from amrit.telegram import Bot, PhoneChat
+
+        bot = Bot(token, self._telegram_http, blocked=lambda: self.router.privacy)
+        self.telegram = PhoneChat(self, bot, _owner_only)
+        loop = asyncio.get_running_loop()
+        self.approvals.on_add = lambda cid: loop.call_soon_threadsafe(
+            self._spawn, self.telegram.push_card(cid))
+        return True
+
+    async def _telegram_loop(self) -> None:
+        delay = 0
+        while True:
+            if self.router.privacy:   # local-only: nothing leaves the laptop
+                await asyncio.sleep(10)
+                continue
+            started = time.monotonic()
+            try:
+                got = await self.telegram.poll_once()
+                delay = 0
+                if not got and time.monotonic() - started < 1:
+                    await asyncio.sleep(1)   # never spin if the long poll returns at once
+            except Exception as e:  # offline or a Telegram hiccup
+                delay = min(delay * 2 or 5, 300)
+                self.log.emit("system", f"phone chat poll: {type(e).__name__}: {str(e)[:120]}",
+                              ok=False)
+                await asyncio.sleep(delay)
+
+    async def _m_phone(self, params, send, reader) -> None:
+        from amrit import telegram
+
+        action = params.get("action", "status")
+        if action == "pair":
+            why = None
+            if self.telegram is None:
+                why = ("phone chat is off. Run: amrit keys add telegram main, check [telegram] "
+                       "enabled = true, then amrit daemon restart")
+            elif self.router.privacy:
+                why = "local-only mode is on, so the bot is paused (amrit privacy off)"
+            if why:
+                await send({"type": "error", "message": why})
+                return
+            await send({"type": "phone", "code": self.telegram.new_code(), "minutes": 10})
+            return
+        if action == "unpair":
+            if self.telegram:
+                self.telegram.unpair()
+            else:
+                st = telegram.load_state()
+                if st.pop("chat_id", None) is not None:
+                    telegram.state_path().write_text(json.dumps(st), encoding="utf-8")
+            self.log.emit("system", "phone chat unpaired", trigger="you")
+        await send({"type": "phone", "paired": telegram.load_state().get("chat_id") is not None,
+                    "running": self.telegram is not None, "privacy": self.router.privacy})
+
     # ---- timers, focus, keep-awake ------------------------------------
 
     @property
@@ -362,7 +436,7 @@ class Daemon:
                       "focus": focus, "started": now, "ends": now + minutes * 60, "by": by}
         self._timer_task = asyncio.create_task(self._timer_run())
         self.log.emit("system", f"{'focus' if focus else 'timer'} started: {self.timer['label']} "
-                      f"({minutes:g}m)", trigger=by if by in ("you", "robot", "voice") else "you")
+                      f"({minutes:g}m)", trigger=by if by in ("you", "robot", "voice", "phone") else "you")
         return self.timer_state()
 
     def _end_timer(self, completed: bool) -> None:

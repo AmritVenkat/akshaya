@@ -91,7 +91,7 @@ def checks() -> list[tuple[str, str, str, str]]:
         backend = type(keyring.get_keyring()).__name__
         ks = KeyStore(config.db_path())
         counts = {p: sum(1 for k in ks.list(p) if k.available)
-                  for p in ("groq", "gemini", "tavily", "brave", "github")}
+                  for p in ("groq", "gemini", "tavily", "brave", "github", "telegram")}
         add(OK, "keyring", backend)
         for p, n in counts.items():
             fix = f"amrit keys add {p}" if n == 0 else ""

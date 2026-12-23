@@ -22,6 +22,7 @@ PROVIDERS = {
     "tavily": "Tavily web search",
     "brave": "Brave web search",
     "github": "GitHub token (read-only)",
+    "telegram": "Telegram bot token (phone chat)",
 }
 
 _SCHEMA = """

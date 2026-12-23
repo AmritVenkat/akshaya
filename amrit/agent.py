@@ -151,7 +151,8 @@ class Agent:
                                or organize.UNDO_INTENT.search(user_text)):
             reply = await self._organize(user_text, emit)
             await send({"type": "chunk", "text": reply})
-            await send({"type": "done", "run_id": run_id, "text": reply})
+            # the plan lists your file names: not for the phone
+            await send({"type": "done", "run_id": run_id, "text": reply, "sensitive": True})
             return run_id
 
         if (self.approvals and ADD_INBOX.search(user_text) and not MAIL_INTENT.search(user_text)
@@ -175,6 +176,7 @@ class Agent:
         # this whole conversation stays on the local model
         has_file_content = any(m["role"] == "assistant" and self._was_private(m["content"])
                                for m in messages)
+        sensitive = False   # file names in the prompt: not file content, but not for the phone
         if self.memory:
             for p in self.memory.find_projects(user_text)[:2]:
                 await emit("tool_call", f"projects.detail  {p['name']}", tool="projects.detail",
@@ -193,6 +195,7 @@ class Agent:
             await emit("tool_result", f"{len(hits)} matches, {len(names)} by name",
                        tool="files.search", paths=[h["path"] for h in hits] + names)
             if names:
+                sensitive = True
                 system += ("\n\nFiles whose names match the question (paths only, cite them):\n"
                            + "\n".join(f'<data source="filename">{_esc(n)}</data>' for n in names))
             if hits:
@@ -286,7 +289,8 @@ class Agent:
             output="".join(answer),
         )
         await send({"type": "done", "run_id": run_id, "text": "".join(answer),
-                    "private": task == "private"})
+                    "private": task == "private",
+                    "sensitive": sensitive or has_file_content})
         return run_id
 
     async def _propose(self, text: str, emit) -> str | None:

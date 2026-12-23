@@ -18,7 +18,7 @@ GitHub Actions + ntfy watchers (24/7 alerts with the laptop off).
   ping only when you are away from the PC. `amrit hook setup` prints the settings snippet.
 
 ## Next (in order)
-1. **Phone chat (Telegram bot)**: talk to Amrit from your phone, get Yes/No approval buttons there.
+1. **Done: Phone chat (Telegram bot)**: talk to Amrit from your phone, get Yes/No approval buttons there.
    Free Bot API, token in the keyring, off in local-only mode, only your chat id is answered.
 2. **Skills that learn (Hermes-style)**: after a multi-step job Amrit offers to save it as a named
    recipe ("weekly LeetCode report"), runnable again from chat, the ring menu or a schedule.

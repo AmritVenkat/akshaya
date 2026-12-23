@@ -18,7 +18,8 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bhf_[A-Za-z0-9]{30,}"), "[REDACTED:huggingface]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
      "[REDACTED:jwt]"),
-    (re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"), "[REDACTED:telegram]"),
+    # no \b: in Bot API URLs the number follows "bot"
+    (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), "[REDACTED:telegram]"),
     (re.compile(r"\bnpm_[A-Za-z0-9]{30,}"), "[REDACTED:npm]"),
     (re.compile(r"\bAQ\.[0-9A-Za-z\-_]{30,}"), "[REDACTED:google]"),
     (re.compile(r"\bGOCSPX-[0-9A-Za-z\-_]{20,}"), "[REDACTED:google-client-secret]"),

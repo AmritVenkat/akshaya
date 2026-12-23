@@ -149,6 +149,11 @@ push = true
 # "Away" = no key press or mouse move for this many seconds
 idle_seconds = 120
 
+[telegram]
+# Chat with Amrit from your phone through your own Telegram bot (amrit keys add telegram main,
+# then amrit phone pair). Paused in local-only mode.
+enabled = true
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -256,6 +261,7 @@ class Config:
     agents_enabled: bool = True
     agents_push: bool = True
     agents_idle_seconds: float = 120
+    telegram_enabled: bool = True
     raw: dict = field(default_factory=dict)
 
 
@@ -377,6 +383,7 @@ def load() -> Config:
         agents_enabled=bool(raw.get("agents", {}).get("enabled", True)),
         agents_push=bool(raw.get("agents", {}).get("push", True)),
         agents_idle_seconds=float(raw.get("agents", {}).get("idle_seconds", 120)),
+        telegram_enabled=bool(raw.get("telegram", {}).get("enabled", True)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

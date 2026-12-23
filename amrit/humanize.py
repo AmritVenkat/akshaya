@@ -38,6 +38,8 @@ def humanize(ev: dict) -> str:
         return f"{who}: {s[:60]}"
     if t == "user_input":
         m = re.search(r'"(.+)"', s)
+        if ev.get("trigger") == "phone":
+            return f"Phone: {(m.group(1) if m else s)[:48]}"
         return f"Reading: {m.group(1)[:48]}" if m else "Reading your message"
     if t == "plan":
         if s.startswith("scout"):

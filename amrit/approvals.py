@@ -47,6 +47,7 @@ class Approvals:
     def __init__(self, db: sqlite3.Connection, lock: threading.Lock):
         self._db = db
         self._lock = lock
+        self.on_add = None   # called with each new card id (phone chat)
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
 
@@ -62,7 +63,10 @@ class Approvals:
                      secrets.token_urlsafe(9), time.time()))
             except sqlite3.IntegrityError:
                 return None
-            return int(cur.lastrowid)
+            cid = int(cur.lastrowid)
+        if self.on_add:
+            self.on_add(cid)
+        return cid
 
     def exists(self, dedupe: str) -> bool:
         with self._lock:

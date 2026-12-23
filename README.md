@@ -355,6 +355,27 @@ turns this off.
 3. Put the same name in `~/.amrit/config.toml` under `[notify]` → `ntfy_topic`.
 4. `amrit daemon restart`, then `amrit notify test`.
 
+## Phone chat (Telegram)
+
+Chat with Amrit from your phone and answer Yes/No cards there.
+
+1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. It gives you a token.
+2. `amrit keys add telegram main`, then paste the token at the hidden prompt. Never paste it
+   into a chat or a file.
+3. `amrit daemon restart`
+4. `amrit phone pair`
+5. Send the shown `/pair 123456` to your bot. The code works for 10 minutes.
+
+Commands: `/help`, `/new`, `/inbox`, `/today`, `/focus [minutes]`, `/stop`, `/status`.
+`amrit phone status` shows whether a chat is paired; `amrit phone unpair` removes it.
+
+- Only the paired chat can talk to Amrit. Anyone else is told the bot is private.
+- Answers that used your files, mail or other private data are not sent. You get a notice.
+- Local-only mode pauses the bot: nothing is polled or sent.
+- Telegram bot chats are **not end-to-end encrypted**: your messages and Amrit's answers pass
+  through Telegram's servers. Don't send anything you would not want stored there.
+- Turn it off with `[telegram] enabled = false`.
+
 ## Claude Code pings
 
 Claude Code can report to Amrit, so the robot reacts and your phone buzzes when you are away.

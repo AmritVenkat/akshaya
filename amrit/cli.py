@@ -346,6 +346,28 @@ def hook_setup() -> int:
     return 0
 
 
+def phone_cmd(action: str) -> int:
+    try:
+        msg = asyncio.run(client.call("phone", {"action": action}))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+    if msg.get("type") == "error":
+        err.print(msg.get("message", "failed"), style="red", markup=False)
+        return 1
+    if action == "pair":
+        console.print(f"Send [bold]/pair {msg['code']}[/] to your bot "
+                      f"(valid {msg['minutes']} minutes).")
+        return 0
+    console.print(f"Phone chat paired: {'yes' if msg['paired'] else 'no'}")
+    if not msg["running"]:
+        console.print("[dim]Bot not running: amrit keys add telegram main, then "
+                      "amrit daemon restart.[/]", highlight=False)
+    elif msg["privacy"]:
+        console.print("[dim]Paused: local-only mode is on.[/]")
+    return 0
+
+
 # ---- keys / privacy -------------------------------------------------------
 
 def _keystore():
@@ -406,6 +428,9 @@ brave3 = ""
 
 [github]
 github1 = ""
+
+[telegram]
+main = ""
 """
 
 
@@ -781,7 +806,8 @@ def build_parser() -> argparse.ArgumentParser:
     k = sub.add_parser("keys", help="add, list, test or remove API keys")
     ksub = k.add_subparsers(dest="keys_action", required=True)
     ka = ksub.add_parser("add", help="store a key in the OS keyring (you paste it, hidden)")
-    ka.add_argument("provider", help="groq, gemini, tavily, brave or github")
+    ka.add_argument("provider", help="groq, gemini, tavily, brave, github or telegram")
+    ka.add_argument("name", nargs="?", help="same as --label")
     ka.add_argument("--label", help="name for this key, e.g. personal or groq2")
     ka.add_argument("--note", default="", help="what this key is reserved for")
     ksub.add_parser("list", help="show keys (labels only) and today's usage")
@@ -849,6 +875,9 @@ def build_parser() -> argparse.ArgumentParser:
     h = sub.add_parser("hook", help="coding agent bridge: reads a Claude Code hook from stdin")
     h.add_argument("action", nargs="?", choices=["setup"], help="print the settings.json snippet")
 
+    ph = sub.add_parser("phone", help="phone chat through your Telegram bot")
+    ph.add_argument("action", choices=["pair", "unpair", "status"], nargs="?", default="status")
+
     n = sub.add_parser("notify", help="phone alerts")
     n.add_argument("action", choices=["test", "send"])
     n.add_argument("message", nargs="?", default=f"Hello from {bot_name()} 👋")
@@ -870,7 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "keys":
         a = args.keys_action
         if a == "add":
-            return keys_add(args.provider, args.label, args.note)
+            return keys_add(args.provider, args.label or args.name, args.note)
         if a == "list":
             return keys_list()
         if a == "import":
@@ -917,6 +946,8 @@ def main(argv: list[str] | None = None) -> int:
         return log_cmd(args.since, args.type_, args.run, args.limit, args.debug)
     if args.cmd == "usage":
         return usage_cmd(args.since)
+    if args.cmd == "phone":
+        return phone_cmd(args.action)
     if args.cmd == "notify":
         return notify_cmd(args.message)
     return chat(None)
