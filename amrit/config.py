@@ -141,6 +141,14 @@ retention_days = 90
 ntfy_server = "https://ntfy.sh"
 ntfy_topic = ""
 
+[agents]
+# Coding agents (Claude Code) report to Amrit through hooks. Set up with: amrit hook setup
+enabled = true
+# Phone push when an agent needs you, or finishes while you are away (needs [notify] ntfy_topic)
+push = true
+# "Away" = no key press or mouse move for this many seconds
+idle_seconds = 120
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -245,6 +253,9 @@ class Config:
     news_count: int = 5
     hackathon_count: int = 3
     hackathon_cards: bool = True
+    agents_enabled: bool = True
+    agents_push: bool = True
+    agents_idle_seconds: float = 120
     raw: dict = field(default_factory=dict)
 
 
@@ -363,6 +374,9 @@ def load() -> Config:
         news_count=int(raw.get("morning", {}).get("news_count", 5)),
         hackathon_count=int(raw.get("morning", {}).get("hackathon_count", 3)),
         hackathon_cards=bool(raw.get("morning", {}).get("hackathon_cards", True)),
+        agents_enabled=bool(raw.get("agents", {}).get("enabled", True)),
+        agents_push=bool(raw.get("agents", {}).get("push", True)),
+        agents_idle_seconds=float(raw.get("agents", {}).get("idle_seconds", 120)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

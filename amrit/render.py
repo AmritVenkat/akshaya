@@ -19,6 +19,7 @@ ICONS = {
     "notify": "🔔",
     "error": "❌",
     "system": "⚙️ ",
+    "agent_hook": "🤖",
 }
 
 SHORT = {
@@ -30,6 +31,7 @@ SHORT = {
     "approval_answer": "answer",
     "file_read": "read",
     "file_write": "write",
+    "agent_hook": "agent",
 }
 
 COLORS = {
@@ -45,6 +47,7 @@ COLORS = {
     "notify": "bright_blue",
     "error": "bold red",
     "system": "dim",
+    "agent_hook": "bright_cyan",
 }
 
 

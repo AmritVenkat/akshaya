@@ -355,6 +355,21 @@ turns this off.
 3. Put the same name in `~/.amrit/config.toml` under `[notify]` → `ntfy_topic`.
 4. `amrit daemon restart`, then `amrit notify test`.
 
+## Claude Code pings
+
+Claude Code can report to Amrit, so the robot reacts and your phone buzzes when you are away.
+
+1. Set up [phone alerts](#phone-alerts-ntfy) and run `amrit init` (it creates the shim).
+2. Run `amrit hook setup` and merge the printed `hooks` block into `~/.claude/settings.json`
+   yourself. Amrit never edits that file.
+3. `amrit daemon restart`.
+
+You get a push when Claude Code raises a notification (needs your OK, or waits for input), and
+when it finishes after you have been away from the keyboard for `[agents] idle_seconds` (120).
+At most one push per session every 30 seconds. No pushes in local-only mode or during focus.
+Only the event, project folder name, a short redacted message and a session prefix reach Amrit:
+no transcripts, no full paths.
+
 ## Cloud watcher (GitHub Actions)
 
 `.github/workflows/watcher.yml` runs every 30 minutes, reads `watcher/deadlines.json`

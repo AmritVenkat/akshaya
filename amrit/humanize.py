@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+from amrit.agent_bridge import SOURCES
+
 
 TOOLS = {
     "web.search": "Searching the web",
@@ -25,6 +27,15 @@ TOOLS = {
 def humanize(ev: dict) -> str:
     """One short line a person understands, for an event from the daemon."""
     t, s = ev.get("type", ""), ev.get("summary", "") or ""
+    if t == "agent_hook":
+        d = ev.get("data") or {}
+        who = SOURCES.get(d.get("source"), "Coding agent")
+        where = f" in {d['project'][:40]}" if d.get("project") else ""
+        if d.get("event") == "Stop":
+            return f"{who} finished{where}"
+        if d.get("event") == "Notification":
+            return f"{who} needs your OK{where}"
+        return f"{who}: {s[:60]}"
     if t == "user_input":
         m = re.search(r'"(.+)"', s)
         return f"Reading: {m.group(1)[:48]}" if m else "Reading your message"

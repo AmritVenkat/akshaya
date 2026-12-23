@@ -8,7 +8,7 @@
 mod face;
 mod gfx;
 
-use face::{Face, GOLD, SILK};
+use face::{draw_web, web_splat, Face, Rng, GOLD, SILK};
 use gfx::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -170,6 +170,8 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             tracking: false,
             hidden_until: None,
             timer_ms: 0,
+            shot: None,
+            opening: Some(Instant::now() + Duration::from_millis(700)),
         };
         ROBOT_STATE.with(|r| *r.borrow_mut() = Some(robot));
         with_robot(|r| {
@@ -229,6 +231,111 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             lr
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+/// Copy a premultiplied RGBA pixmap into a BGRA DIB and hand it to a layered window
+/// (position, size and pixels change in one step).
+fn layered_present(hwnd: HWND, slot: &mut Option<Dib>, pm: &Pixmap, pos: Option<POINT>) {
+    let (w, h) = (pm.width() as i32, pm.height() as i32);
+    unsafe {
+        if slot.as_ref().is_none_or(|d| d.w != w || d.h != h) {
+            free_dib(slot);
+            let bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let hdc = CreateCompatibleDC(None);
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let Ok(bmp) = CreateDIBSection(Some(hdc), &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let _ = DeleteDC(hdc);
+                return;
+            };
+            let old = SelectObject(hdc, bmp.into());
+            *slot = Some(Dib { hdc, bmp, old, bits: bits as *mut u8, w, h });
+        }
+        let Some(d) = slot.as_ref() else { return };
+        let dst = std::slice::from_raw_parts_mut(d.bits, (w * h * 4) as usize);
+        for (i, p) in pm.pixels().iter().enumerate() {
+            let o = i * 4;
+            dst[o] = p.blue();
+            dst[o + 1] = p.green();
+            dst[o + 2] = p.red();
+            dst[o + 3] = p.alpha();
+        }
+        let size = SIZE { cx: w, cy: h };
+        let src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let pp = pos.as_ref().map(|p| p as *const POINT);
+        let _ = UpdateLayeredWindow(hwnd, None, pp, Some(&size), Some(d.hdc), Some(&src), Default::default(), Some(&blend), ULW_ALPHA);
+    }
+}
+
+fn free_dib(slot: &mut Option<Dib>) {
+    if let Some(d) = slot.take() {
+        unsafe {
+            SelectObject(d.hdc, d.old);
+            let _ = DeleteObject(d.bmp.into());
+            let _ = DeleteDC(d.hdc);
+        }
+    }
+}
+
+// ---- the web shot (M4) ----------------------------------------------------------------------
+
+const SHOT_LIFE: f32 = 0.9;
+
+/// A click-through layer for the web shot: when a task finishes Amrit shoots a line of web from
+/// its free hand up toward the middle of the screen, where it sticks with a splat, slackens and
+/// fades (~0.9 s, no flashing). The window covers only the shot's box, so frames stay cheap.
+struct Shot {
+    hwnd: HWND,
+    dib: Option<Dib>,
+    start: Instant,
+    seed: u64,
+    /// physical top-left and size of the layer
+    rect: (i32, i32, i32, i32),
+    /// start and end of the line, logical px inside the layer
+    a: P,
+    end: P,
+    scale: f32,
+    live: bool,
+}
+
+unsafe extern "system" fn shot_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+fn shot_window() -> Option<HWND> {
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        let hinst = windows::Win32::Foundation::HINSTANCE(module.0);
+        let class = w!("AmritShot");
+        let wc = WNDCLASSW { lpfnWndProc: Some(shot_proc), hInstance: hinst, lpszClassName: class, ..Default::default() };
+        RegisterClassW(&wc);
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            class,
+            w!("Amrit web shot"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(hinst),
+            None,
+        )
+        .ok()
     }
 }
 
@@ -315,6 +422,8 @@ struct Robot {
     tracking: bool,
     hidden_until: Option<Instant>,
     timer_ms: u32,
+    shot: Option<Shot>,
+    opening: Option<Instant>,
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -611,6 +720,23 @@ impl Robot {
             self.flash("happy", 2.5);
         }
         let d = &ev["data"];
+        if t == "agent_hook" {
+            let human = ev["human"].as_str().unwrap_or(summary).to_string();
+            match d["event"].as_str().unwrap_or("") {
+                "Stop" | "SubagentStop" => {
+                    self.flash("happy", 2.5);
+                    self.face.strike();
+                    self.fire_shot();
+                    self.say(&human, 6.0);
+                }
+                "Notification" => {
+                    self.face.shield();
+                    self.flash("worried", 6.0);
+                    self.say(&human, 12.0);
+                }
+                _ => {}
+            }
+        }
         if t == "system" && d.get("timer_done").is_some() {
             if d["timer_done"].as_bool().unwrap_or(false) {
                 self.flash("happy", 4.0);
@@ -724,6 +850,7 @@ impl Robot {
             self.show_chip("Done".into(), "done");
             self.chip.hide_at = Some(now + 2.5);
             self.face.strike();
+            self.fire_shot();
         }
         if self.chip.state == "error" && self.chip.hide_at.is_none() {
             self.chip.hide_at = Some(now + 6.0);
@@ -934,6 +1061,113 @@ impl Robot {
         None
     }
 
+    // ---- web shot ---------------------------------------------------------------------------------
+
+    fn fire_shot(&mut self) {
+        if self.reduced || self.hidden_until.is_some() || !unsafe { IsWindowVisible(self.hwnd) }.as_bool() {
+            return;
+        }
+        let mon = unsafe {
+            let pt = POINT { x: self.base.0 + 70, y: self.base.1 + 70 };
+            let m = windows::Win32::Graphics::Gdi::MonitorFromPoint(pt, windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST);
+            let mut mi = windows::Win32::Graphics::Gdi::MONITORINFO {
+                cbSize: std::mem::size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !windows::Win32::Graphics::Gdi::GetMonitorInfoW(m, &mut mi).as_bool() {
+                return;
+            }
+            mi.rcMonitor
+        };
+        let s = self.scale;
+        let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(9);
+        let mut rng = Rng::new(seed);
+        // the free hand, from the face's 120x128 box to the robot box, then to the screen
+        let k = (ROBOT / 120.0).min(ROBOT / 128.0);
+        let hand = self.face.hand();
+        let (ox, oy) = ((ROBOT - 120.0 * k) / 2.0, (ROBOT - 128.0 * k) / 2.0);
+        let (l, t, _, _) = self.margins();
+        let mut wr = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut wr);
+        }
+        let sx = wr.left as f32 + (l + ox + hand.0 * k) * s;
+        let sy = wr.top as f32 + (t + oy + hand.1 * k) * s;
+        let mw = (mon.right - mon.left) as f32;
+        let mh = (mon.bottom - mon.top) as f32;
+        // aim up and toward the middle of the screen (the robot usually sits in a corner)
+        let toward = if sx > mon.left as f32 + mw / 2.0 { -1.0 } else { 1.0 };
+        let ex = sx + toward * rng.range(0.12, 0.3) * mw;
+        let ey = mon.top as f32 + rng.range(0.04, 0.12) * mh;
+        let pad = 46.0 * s;
+        let x0 = (sx.min(ex) - pad).max(mon.left as f32);
+        let y0 = (sy.min(ey) - pad).max(mon.top as f32);
+        let x1 = (sx.max(ex) + pad).min(mon.right as f32);
+        let y1 = (sy.max(ey) + pad + 40.0 * s).min(mon.bottom as f32);
+        let (w, h) = ((x1 - x0).round() as i32, (y1 - y0).round() as i32);
+        if w < 4 || h < 4 {
+            return;
+        }
+        let hwnd = match self.shot.as_ref() {
+            Some(sh) => sh.hwnd,
+            None => match shot_window() {
+                Some(hw) => hw,
+                None => return,
+            },
+        };
+        let dib = self.shot.take().and_then(|mut sh| sh.dib.take());
+        self.shot = Some(Shot {
+            hwnd,
+            dib,
+            start: Instant::now(),
+            seed,
+            rect: (x0.round() as i32, y0.round() as i32, w, h),
+            a: ((sx - x0) / s, (sy - y0) / s),
+            end: ((ex - x0) / s, (ey - y0) / s),
+            scale: s,
+            live: true,
+        });
+        self.shot_frame();
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        self.kick();
+    }
+
+    /// Paint one frame of the shot; false once it is over (the layer is hidden, its pixels freed).
+    fn shot_frame(&mut self) -> bool {
+        let Some(sh) = self.shot.as_mut() else { return false };
+        if !sh.live {
+            return false;
+        }
+        let since = sh.start.elapsed().as_secs_f32();
+        if since > SHOT_LIFE {
+            sh.live = false;
+            unsafe {
+                let _ = ShowWindow(sh.hwnd, SW_HIDE);
+            }
+            free_dib(&mut sh.dib);
+            return false;
+        }
+        let (x, y, w, h) = sh.rect;
+        let Some(mut pm) = Pixmap::new(w as u32, h as u32) else { return false };
+        let grow = 1.0 - (1.0 - (since / 0.16).min(1.0)).powi(3); // flies out fast
+        let fade = if since < 0.55 { 1.0 } else { (1.0 - (since - 0.55) / (SHOT_LIFE - 0.55)).max(0.0) };
+        let slack = if since < 0.4 { 0.0 } else { ((since - 0.4) / 0.4).min(1.0) };
+        let (a, e) = (sh.a, sh.end);
+        let tip = (a.0 + (e.0 - a.0) * grow, a.1 + (e.1 - a.1) * grow);
+        {
+            let mut c = Cv::new(&mut pm, &self.fonts);
+            c.scale(sh.scale, sh.scale);
+            draw_web(&mut c, a, tip, fade, 40.0 * slack, 2.4);
+            if grow >= 1.0 {
+                web_splat(&mut c, e, 26.0 + 6.0 * ((since - 0.16) / 0.1).clamp(0.0, 1.0), fade, sh.seed);
+            }
+        }
+        layered_present(sh.hwnd, &mut sh.dib, &pm, Some(POINT { x, y }));
+        true
+    }
+
     // ---- frame loop -------------------------------------------------------------------------
 
     fn tick(&mut self) {
@@ -975,7 +1209,13 @@ impl Robot {
             }
         }
         self.present();
-        let ms = if moving || self.chip.visible || self.menu.open { 33 } else if self.face.mood == "asleep" { 160 } else { 80 };
+        if self.opening.is_some_and(|t| Instant::now() >= t) {
+            self.opening = None;
+            self.face.strike();
+            self.fire_shot();
+        }
+        let shooting = self.shot_frame();
+        let ms = if shooting { 16 } else if moving || self.chip.visible || self.menu.open { 33 } else if self.face.mood == "asleep" { 160 } else { 80 };
         self.set_timer(ms);
     }
 
@@ -1004,60 +1244,19 @@ impl Robot {
                 self.paint_chip(&mut c, now);
             }
         }
-        self.blit(&pm, x, y, w, h);
+        self.blit(&pm, x, y);
     }
 
-    fn blit(&mut self, pm: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
-        unsafe {
-            if self.dib.as_ref().is_none_or(|d| d.w != w || d.h != h) {
-                self.free_dib_mut();
-                let bi = BITMAPINFO {
-                    bmiHeader: BITMAPINFOHEADER {
-                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                        biWidth: w,
-                        biHeight: -h,
-                        biPlanes: 1,
-                        biBitCount: 32,
-                        biCompression: BI_RGB.0,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                };
-                let hdc = CreateCompatibleDC(None);
-                let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-                let Ok(bmp) = CreateDIBSection(Some(hdc), &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-                    let _ = DeleteDC(hdc);
-                    return;
-                };
-                let old = SelectObject(hdc, bmp.into());
-                self.dib = Some(Dib { hdc, bmp, old, bits: bits as *mut u8, w, h });
-            }
-            let Some(d) = self.dib.as_ref() else { return };
-            let dst = std::slice::from_raw_parts_mut(d.bits, (w * h * 4) as usize);
-            for (i, p) in pm.pixels().iter().enumerate() {
-                let o = i * 4;
-                dst[o] = p.blue();
-                dst[o + 1] = p.green();
-                dst[o + 2] = p.red();
-                dst[o + 3] = p.alpha();
-            }
-            let size = SIZE { cx: w, cy: h };
-            let src = POINT { x: 0, y: 0 };
-            let dstp = POINT { x, y };
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            // while Windows is moving the window (drag), keep its position: only repaint
-            let pos = if self.in_drag { None } else { Some(&dstp as *const POINT) };
-            let _ = UpdateLayeredWindow(self.hwnd, None, pos, Some(&size), Some(d.hdc), Some(&src), Default::default(), Some(&blend), ULW_ALPHA);
-        }
+    fn blit(&mut self, pm: &Pixmap, x: i32, y: i32) {
+        // while Windows is moving the window (drag), keep its position: only repaint
+        let pos = if self.in_drag { None } else { Some(POINT { x, y }) };
+        layered_present(self.hwnd, &mut self.dib, pm, pos);
     }
 
     fn free_dib_mut(&mut self) {
-        if let Some(d) = self.dib.take() {
-            unsafe {
-                SelectObject(d.hdc, d.old);
-                let _ = DeleteObject(d.bmp.into());
-                let _ = DeleteDC(d.hdc);
-            }
+        free_dib(&mut self.dib);
+        if let Some(s) = self.shot.as_mut() {
+            free_dib(&mut s.dib);
         }
     }
 

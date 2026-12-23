@@ -21,14 +21,16 @@ from amrit import __version__, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, phone
+from amrit import actions, agent_bridge, phone
 from amrit.approvals import Approvals
 from amrit.hub import ConnectorError, Hub, brief_text
+from amrit.humanize import humanize
 from amrit.naming import bot_name
 from amrit.scout import Scout
 from amrit.keys import KeyStore
 from amrit.memory import KINDS, Memory
 from amrit.projects import find_repos, project_detail, scan_repo
+from amrit.redact import redact
 from amrit.vault import Vault
 from amrit.router import Router
 
@@ -77,6 +79,7 @@ class Daemon:
         self._server: asyncio.base_events.Server | None = None
         self._stop = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
+        self._agent_gate = agent_bridge.PushGate()
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
@@ -1007,6 +1010,26 @@ class Daemon:
         self.log.emit("file_write", f"memory: captured note #{fid}", trigger="robot",
                       target="memory.facts")
         await send({"type": "ok", "message": f"Saved note #{fid}."})
+
+    async def _m_agent_hook(self, params, send, reader) -> None:
+        """A coding agent's hook fired (see agent_bridge). Log it; maybe ping the phone."""
+        p = agent_bridge.clean(params)
+        if p is None:
+            await send({"type": "error", "message": "agent_hook needs an event"})
+            return
+        if not self.cfg.agents_enabled:
+            await send({"type": "ok", "recorded": False})
+            return
+        ev = self.log.emit("agent_hook", p["message"] or p["event"], source=p["source"],
+                           event=p["event"], project=p["project"], session=p["session"])
+        if self._agent_gate.allow(
+                p["event"], p["session"],
+                enabled=self.cfg.agents_push and bool(self.cfg.ntfy_topic),
+                local_only=self.router.privacy, idle_s=agent_bridge.idle_seconds(),
+                min_idle_s=self.cfg.agents_idle_seconds, now=time.monotonic()):
+            # in the background: the hook must not wait for ntfy
+            self._spawn(self._notify(redact(humanize(ev)), trigger="system"))
+        await send({"type": "ok", "recorded": True})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

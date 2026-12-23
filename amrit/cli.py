@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from amrit.naming import bot_name
-from amrit import __version__, client, config
+from amrit import __version__, agent_bridge, client, config
 from amrit.render import event_line
 
 console = Console(highlight=False)
@@ -332,6 +332,17 @@ def notify_cmd(message: str) -> int:
         err.print(f"[red]✖ {msg['message']}[/]")
         return 1
     console.print("[green]✔ Sent. Check your phone.[/]")
+    return 0
+
+
+def hook_setup() -> int:
+    shim = config.home() / "bin" / "amrit.cmd"
+    # plain print: rich would wrap long lines and break the JSON
+    print(agent_bridge.settings_snippet())
+    print(f'\nMerge this "hooks" block into {Path.home() / ".claude" / "settings.json"} '
+          f"yourself ({bot_name()} does not edit it).")
+    if os.name == "nt" and not shim.exists():
+        console.print("[yellow]![/] That shim doesn't exist yet. Run: [bold]amrit init[/]")
     return 0
 
 
@@ -835,6 +846,9 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("usage", help="tokens per provider and key")
     u.add_argument("--since", default="today")
 
+    h = sub.add_parser("hook", help="coding agent bridge: reads a Claude Code hook from stdin")
+    h.add_argument("action", nargs="?", choices=["setup"], help="print the settings.json snippet")
+
     n = sub.add_parser("notify", help="phone alerts")
     n.add_argument("action", choices=["test", "send"])
     n.add_argument("message", nargs="?", default=f"Hello from {bot_name()} 👋")
@@ -849,6 +863,8 @@ def main(argv: list[str] | None = None) -> int:
         except (AttributeError, OSError):
             pass
     args = build_parser().parse_args(argv)
+    if args.cmd == "hook":
+        return hook_setup() if args.action == "setup" else agent_bridge.run_hook()
     if args.cmd == "init":
         return init_cmd()
     if args.cmd == "keys":

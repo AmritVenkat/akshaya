@@ -35,6 +35,7 @@ EVENT_TYPES = {
     "notify",
     "error",
     "system",
+    "agent_hook",
 }
 
 TRIGGERS = {"you", "voice", "schedule", "robot", "system"}
