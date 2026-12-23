@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The Amrit window: core events only. Daemon access goes through the app's own allow-listed commands.",
-  "windows": ["panel"],
-  "permissions": ["core:default"]
+  "description": "The Amrit window and the robot: core events, plus drag and focus for the robot. Daemon access goes through the app's own allow-listed commands.",
+  "windows": ["panel", "robot"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-set-focus"]
 }
