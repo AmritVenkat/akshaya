@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from amrit import config, recipes
+from amrit import config, jobs, recipes
 from amrit.naming import bot_name
 from amrit.redact import add_secret, redact
 
@@ -43,7 +43,10 @@ HELP = """Just type to chat.
 /stop  stop the timer
 /status  is Amrit online
 /recipes  your saved recipes
-/run <name>  run a recipe"""
+/run <name>  run a recipe
+/jobs  your recurring jobs
+/every <schedule> <recipe>  e.g. /every weekdays 08:00 morning-check
+/pause <id>, /resume <id>  pause or resume a job"""
 
 
 class TelegramError(RuntimeError):
@@ -304,6 +307,36 @@ class PhoneChat:
                 return
             async with self._turn:
                 await self._chat(rec["prompt"], rec["name"])
+        elif cmd == "/jobs":
+            lines = []
+            for j in jobs.list_all():
+                when = ("paused" if j["paused"] else
+                        "next " + time.strftime("%a %d %b %H:%M", time.localtime(j["next_run"])))
+                lines.append(f"#{j['id']} {j['title']}: {jobs.describe(j['schedule'])}, {when}")
+            await self.say("\n".join(lines) if lines else
+                           "No jobs yet. Try: /every weekdays 08:00 <recipe>")
+        elif cmd == "/every":
+            parts = arg.rsplit(None, 1)
+            if len(parts) != 2:
+                await self.say("Use /every <schedule> <recipe>, e.g. "
+                               "/every weekdays 08:00 morning-check. /recipes lists them.")
+                return
+            try:   # recipe names only: no free prompts from the phone
+                job = jobs.add("every " + parts[0] if re.fullmatch(r"\d+[mh]", parts[0])
+                               else parts[0], recipe=parts[1])
+            except ValueError as e:
+                await self.say(str(e))
+                return
+            d.log.emit("file_write", f"jobs: added #{job['id']}", trigger="phone")
+            await self.say(f"Job #{job['id']} saved: {job['title']}, "
+                           f"{jobs.describe(job['schedule'])}.")
+        elif cmd in ("/pause", "/resume"):
+            job = jobs.set_paused(arg, cmd == "/pause")
+            if job is None:
+                await self.say(f"Use {cmd} <id>. /jobs lists them.")
+                return
+            d.log.emit("file_write", f"jobs: {cmd[1:]}d #{job['id']}", trigger="phone")
+            await self.say(f"{'Paused' if cmd == '/pause' else 'Resumed'} job #{job['id']}.")
         else:
             await self.say("I don't know that command. /help")
 

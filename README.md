@@ -363,6 +363,30 @@ A run is a fresh conversation through the normal chat, so changes still need a Y
 Up to 50 recipes of 1000 characters each, stored in `~/.amrit/recipes.json`.
 Turn offers off with `[recipes] offer = false`; `min_tools` sets the threshold.
 
+## Recurring jobs
+
+A job runs a recipe, or a plain request, on a schedule and sends you the answer.
+
+```
+amrit job add "weekdays 08:00" --recipe morning-check
+amrit job add "every 2h" --prompt "any new GitHub notifications?" --title "GitHub check"
+amrit job list
+amrit job pause 1      # also: resume, rm, run
+```
+
+- **Schedules** (laptop's local time): `daily 08:00`, `weekdays 08:00`, `weekends 10:30`,
+  `mon,wed,fri 18:00`, `every 30m`, `every 2h` (at least 15 minutes).
+- **Delivery:** your paired Telegram chat, otherwise an ntfy push with the first 300 characters.
+  An answer that used private data is not sent: you get a notice. Nothing is sent in local-only
+  or focus mode.
+- **Missed slots:** if the laptop was off or asleep, the last missed slot runs once when it is at
+  most 2 hours old (`[jobs] catch_up_hours`). Older ones are skipped.
+- **Also:** `/jobs`, `/every weekdays 08:00 <recipe>`, `/pause <id>`, `/resume <id>` on Telegram
+  (recipes only), and Pause / Run now in the window's Forecast tab.
+
+Jobs run one at a time, as a fresh conversation, so changes still need a Yes on a card. Up to 30
+jobs, stored in `~/.amrit/jobs.json`. `[jobs] enabled = false` stops the schedule.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -383,7 +407,7 @@ Chat with Amrit from your phone and answer Yes/No cards there.
 5. Send the shown `/pair 123456` to your bot. The code works for 10 minutes.
 
 Commands: `/help`, `/new`, `/inbox`, `/today`, `/focus [minutes]`, `/stop`, `/status`,
-`/recipes`, `/run <name>`.
+`/recipes`, `/run <name>`, `/jobs`, `/every`, `/pause <id>`, `/resume <id>`.
 `amrit phone status` shows whether a chat is paired; `amrit phone unpair` removes it.
 
 - Only the paired chat can talk to Amrit. Anyone else is told the bot is private.

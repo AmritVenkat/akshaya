@@ -228,6 +228,48 @@ def recipe_cmd(action: str, arg: str | None, name: str | None) -> int:
     return 0 if text is not None else 1
 
 
+def job_cmd(action: str, arg: str | None, recipe: str | None, prompt: str | None,
+            title: str | None) -> int:
+    if action == "list":
+        res = _call("job_list")
+        if res is None:
+            return 1
+        if not res["jobs"]:
+            console.print(escape('No jobs yet. Try: amrit job add "weekdays 08:00" --recipe <name>'))
+        for j in res["jobs"]:
+            when = ("paused" if j["paused"] else
+                    "next " + time.strftime("%a %d %b %H:%M", time.localtime(j["next_run"])))
+            failed = "  [red]last run failed[/]" if j["last_ok"] is False else ""
+            console.print(f"  #{j['id']}  {escape(j['title'])}  [dim]{j['describe']}, {when}[/]{failed}")
+        if not res["enabled"]:
+            console.print(escape("The schedule is off ([jobs] enabled = false in config.toml)."))
+        return 0
+    if not arg:
+        what = 'add "<schedule>" (--recipe <name> | --prompt "...")' if action == "add" else f"{action} <id>"
+        err.print(f"[red]Usage:[/] amrit job {escape(what)}")
+        return 1
+    if action == "add":
+        res = _call("job_add", {"schedule": arg, "recipe": recipe, "prompt": prompt, "title": title})
+        if res is None:
+            return 1
+        j = res["job"]
+        console.print(f"Job #{j['id']} saved: {escape(j['title'])}, {j['describe']}.")
+        return 0
+    if action == "run":
+        try:
+            text = asyncio.run(_render(client.stream("job_run", {"id": arg}), config.load().verbosity))
+        except client.DaemonNotRunning as e:
+            err.print(f"[red]{e}[/]")
+            return 1
+        return 0 if text is not None else 1
+    method, done = {"pause": ("job_pause", "Paused"), "resume": ("job_resume", "Resumed"),
+                    "rm": ("job_delete", "Removed")}[action]
+    if _call(method, {"id": arg}) is None:
+        return 1
+    console.print(f"{done} job {escape(arg)}.")
+    return 0
+
+
 # ---- watch / log ----------------------------------------------------------
 
 def watch(types: list[str] | None, debug: bool) -> int:
@@ -902,6 +944,14 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("arg", nargs="?", help="recipe name, or the prompt for add")
     rc.add_argument("--name", help="name for a new recipe")
 
+    jb = sub.add_parser("job", help="run a recipe or a request on a schedule")
+    jb.add_argument("action", nargs="?", choices=["list", "add", "pause", "resume", "rm", "run"],
+                    default="list")
+    jb.add_argument("arg", nargs="?", help='job id, or the schedule for add ("weekdays 08:00")')
+    jb.add_argument("--recipe", help="saved recipe to run")
+    jb.add_argument("--prompt", help="plain request to run")
+    jb.add_argument("--title", help="name shown with the answer")
+
     w = sub.add_parser("watch", help=f"live feed of everything {bot_name()} does")
     w.add_argument("--type", action="append", dest="types", help="only this event type")
     w.add_argument("--debug", action="store_true", help="show full event details")
@@ -986,6 +1036,8 @@ def main(argv: list[str] | None = None) -> int:
         return chat(args.verbosity)
     if args.cmd == "recipe":
         return recipe_cmd(args.action, args.arg, args.name)
+    if args.cmd == "job":
+        return job_cmd(args.action, args.arg, args.recipe, args.prompt, args.title)
     if args.cmd == "watch":
         return watch(args.types, args.debug)
     if args.cmd == "log":

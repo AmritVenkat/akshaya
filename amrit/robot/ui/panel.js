@@ -133,7 +133,7 @@ function showTab(name) {
   for (const v of $$(".view")) v.classList.toggle("on", v.id === "view-" + name);
   localStorage.setItem("tab", name);
   if (name === "inbox") loadInbox();
-  if (name === "today" && !loaded.today) loadToday();
+  if (name === "today") { if (loaded.today) loadJobs(); else loadToday(); }
   if (name === "access") loadAccess();
   if (name === "profile") loadProfile();
   if (name === "vault") loadVault();
@@ -495,7 +495,7 @@ async function loadToday(force) {
     el("div", { class: "skeleton" }), el("div", { class: "skeleton" }), el("div", { class: "skeleton" }));
   const [res, setup] = await Promise.all([once("brief", { force: !!force }), new Promise((r) => bridge.setupState((s) => r(JSON.parse(s))))]);
   box.replaceChildren();
-  if (res.type === "error") { box.append(problem({ error: res.message })); return; }
+  if (res.type === "error") { box.append(problem({ error: res.message }), jobsBlock()); loadJobs(); return; }
   const b = res.data;
   CoreHud.today(b);
   const google = (r) => {
@@ -554,6 +554,47 @@ async function loadToday(force) {
   box.append(el("div", { class: "today-grid" }, left, right));
   box.prepend(morningBlock());
   loadMorning(false);
+  box.append(jobsBlock());
+  loadJobs();
+}
+
+// ---- recurring jobs (text set with textContent only) -------------------------------------
+function jobsBlock() {
+  return block("Recurring jobs", el("div", { id: "jobsBody" }));
+}
+async function loadJobs() {
+  const res = await once("job_list", {});
+  const body = $("#jobsBody");
+  if (!body) return;
+  if (res.type === "error") { body.replaceChildren(el("p", { class: "note", text: res.message })); return; }
+  if (!res.jobs.length) {
+    body.replaceChildren(el("p", { class: "note", text: 'No jobs yet. Try: amrit job add "weekdays 08:00" --recipe <name>' }));
+    return;
+  }
+  body.replaceChildren(el("ul", { class: "jobs" }, res.jobs.map(jobRow)));
+  if (!res.enabled) body.append(el("p", { class: "note", text: "The schedule is off ([jobs] enabled = false)." }));
+}
+function jobRow(j) {
+  const next = j.paused ? "paused" : "next " + new Date(j.next_run * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const out = el("div", { class: "note job-out" });
+  const toggle = el("button", { class: "btn no", text: j.paused ? "Resume" : "Pause" });
+  toggle.addEventListener("click", () => call(j.paused ? "job_resume" : "job_pause", { id: j.id }, loadJobs));
+  const run = el("button", { class: "btn no", text: "Run now" });
+  run.addEventListener("click", () => {
+    run.disabled = true;
+    out.textContent = "Running…";
+    call("job_run", { id: j.id }, (m) => {
+      if (m.type !== "done" && m.type !== "error") return;
+      run.disabled = false;
+      out.textContent = m.type === "done" ? m.text : m.message;
+    });
+  });
+  return el("li", {},
+    el("div", { class: "job-row" },
+      el("div", { class: "job-text" }, el("div", { text: j.title }),
+        el("div", { class: "note", text: `${j.describe} · ${next}` + (j.last_ok === false ? " · last run failed" : "") })),
+      toggle, run),
+    out);
 }
 
 // ---- morning drop: hackathons, tech news, insights (text set with textContent only) -----

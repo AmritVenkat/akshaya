@@ -23,7 +23,7 @@ GitHub Actions + ntfy watchers (24/7 alerts with the laptop off).
 2. **Done: Skills that learn (Hermes-style)**: after a multi-step job Amrit offers to save it as a named
    recipe ("weekly LeetCode report"), runnable again from the CLI or the phone
    chat (ring menu and schedule: later). Saving a recipe is an Approvals card.
-3. **Recurring jobs**: "every weekday 8am do X" on the existing daemon scheduler, listed and
+3. **Done: Recurring jobs**: "every weekday 8am do X" on the existing daemon scheduler, listed and
    pausable in the window.
 4. **Cloud watchers on free GitHub Actions**: internships (software / ML / hardware from your
    profile stack) and hackathons, pushed by ntfy even with the laptop off. Extends `watcher/`.

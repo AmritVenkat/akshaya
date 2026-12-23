@@ -21,7 +21,7 @@ from amrit import __version__, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, phone, recipes
+from amrit import actions, agent_bridge, jobs, phone, recipes
 from amrit.approvals import Approvals
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.humanize import humanize
@@ -36,6 +36,8 @@ from amrit.router import Router
 
 MAX_LINE = 16 * 1024 * 1024
 HEARTBEAT_S = 15
+JOB_TICK_S = 30
+JOB_TIMEOUT_S = 900    # a stuck model must not block every later job
 
 
 class Daemon:
@@ -76,6 +78,8 @@ class Daemon:
                 " label TEXT, minutes REAL, focus INTEGER, started REAL, ended REAL,"
                 " completed INTEGER)")
         self._index_lock = asyncio.Lock()
+        self._job_lock = asyncio.Lock()      # jobs run one at a time
+        self._jobs_busy: set[int] = set()    # running or waiting to run
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
         self._server: asyncio.base_events.Server | None = None
@@ -100,6 +104,8 @@ class Daemon:
         if self.cfg.reindex_hours > 0:
             self._spawn(self._reindex_loop())
         self._spawn(self._scheduler())
+        if self.cfg.jobs_enabled:
+            self._spawn(self._jobs_loop())
         self._spawn(self._vault_watch())
         if os.name == "nt" and self.cfg.keep_awake_plugged:
             self._spawn(self._keep_awake())
@@ -180,24 +186,34 @@ class Daemon:
                               trigger="schedule")
             await asyncio.sleep(300)
 
+    def _ntfy_ok(self) -> bool:
+        """ntfy is set up and allowed right now (local-only mode keeps every call local)."""
+        return bool(self.cfg.ntfy_topic) and not self.router.privacy
+
     async def _notify(self, message: str, title: str | None = None, trigger: str = "schedule",
-                      force: bool = False, tags: str = "robot") -> None:
+                      force: bool = False, tags: str = "robot") -> bool:
+        """False only when a push was tried and failed."""
         if not self.cfg.ntfy_topic:
-            return
+            return True
+        if self.router.privacy:   # local-only: nothing leaves the PC
+            self.log.emit("notify", "phone push held: local-only mode", trigger=trigger)
+            return True
         title = title or bot_name()
         if self.focus_on and not force:
             self.log.emit("notify", f'muted during focus: "{title}"', trigger=trigger)
-            return
+            return True
         from amrit.notify import send_ntfy
 
         try:
             await asyncio.to_thread(send_ntfy, self.cfg.ntfy_server, self.cfg.ntfy_topic,
                                     message[:3500], title=title, tags=tags)
             self.log.emit("notify", f'phone push: "{title}"', trigger=trigger, channel="ntfy")
+            return True
         except Exception as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
             self.log.emit("notify", f"phone push failed: {status or type(e).__name__}",
                           ok=False, trigger=trigger)
+            return False
 
     async def _push_brief(self) -> None:
         b = await self.hub.brief(force=True)
@@ -244,7 +260,7 @@ class Daemon:
             if push:
                 await self._notify(d["text"], "☀️ Morning drop", trigger, tags="morning")
                 cards = (d.get("hackathons") or {}).get("cards") or []
-                if cards and self.cfg.ntfy_topic and self.cfg.phone_approvals:
+                if cards and self._ntfy_ok() and self.cfg.phone_approvals:
                     for cid in cards:
                         try:
                             await asyncio.to_thread(phone.push_card, self.cfg.ntfy_server,
@@ -281,7 +297,7 @@ class Daemon:
             return {"busy": True}
         async with self._scout_lock:
             res = await self.scout.run(trigger, dry_run, emit)
-        if res["cards"] and self.cfg.ntfy_topic:
+        if res["cards"] and self._ntfy_ok():
             if self.cfg.phone_approvals:
                 for cid in res["cards"]:
                     card = self.approvals.get(cid)
@@ -330,6 +346,9 @@ class Daemon:
     async def _phone_loop(self) -> None:
         since = self.router.settings.get("phone_since", "10m")
         while True:
+            if self.router.privacy:   # local-only: don't poll ntfy either
+                await asyncio.sleep(20)
+                continue
             try:
                 replies, new_since = await asyncio.to_thread(
                     phone.poll_replies, self.cfg.ntfy_server, self.cfg.ntfy_topic, since)
@@ -684,6 +703,8 @@ class Daemon:
             return None
 
     async def _push_ntfy_card(self, card_id: int) -> None:
+        if not self._ntfy_ok():
+            return
         try:
             await asyncio.to_thread(phone.push_card, self.cfg.ntfy_server, self.cfg.ntfy_topic,
                                     self.approvals.get(card_id))
@@ -697,13 +718,18 @@ class Daemon:
             await send({"type": "error", "message": f"no recipe named {str(name)[:40]!r} "
                                                     "(amrit recipe list)"})
             return
-        conversation = f"recipe:{rec['name']}"
-        run = self.log.new_run("recipe", conversation)
-        ev = self.log.emit("user_input", f'recipe "{rec["title"]}"', run_id=run,
-                           trigger="recipe", conversation=conversation)
-        await send({"type": "event", "event": ev})
         recipes.record_run(rec["name"])
-        await self.agent.chat([{"role": "user", "content": rec["prompt"]}], trigger, send)
+        await self._run_saved(rec["prompt"], f"recipe:{rec['name']}", f'recipe "{rec["title"]}"',
+                              "recipe", trigger, send)
+
+    async def _run_saved(self, prompt: str, conversation: str, label: str, source: str,
+                         trigger: str, send) -> None:
+        """One saved request as a fresh chat (recipes and jobs)."""
+        run = self.log.new_run(source, conversation)
+        ev = self.log.emit("user_input", label, run_id=run, trigger=source,
+                           conversation=conversation)
+        await send({"type": "event", "event": ev})
+        await self.agent.chat([{"role": "user", "content": prompt}], trigger, send)
 
     async def _m_recipe_run(self, params, send, reader) -> None:
         await self.run_recipe(str(params.get("name", "")), send)
@@ -728,6 +754,144 @@ class Daemon:
             return
         self.log.emit("file_write", f"recipes: removed {name[:40]}", trigger="you")
         await send({"type": "ok"})
+
+    # ---- recurring jobs ------------------------------------------------
+
+    async def _jobs_loop(self) -> None:
+        while True:
+            await asyncio.sleep(JOB_TICK_S)
+            try:
+                await self.run_due_jobs()
+            except Exception as e:
+                self.log.emit("error", f"jobs: {type(e).__name__}: {str(e)[:160]}", ok=False,
+                              trigger="job")
+
+    async def run_due_jobs(self, now: float | None = None) -> None:
+        for job_id in jobs.claim_due(self.cfg.jobs_catch_up_hours, now):
+            await self.run_job(job_id)
+
+    async def run_job(self, job_id: int, send=None) -> bool:
+        """Run one job and deliver its answer. `send` also streams it to a caller."""
+        if job_id in self._jobs_busy:
+            if send:
+                await send({"type": "error", "message": f"job #{job_id} is already running"})
+            return False
+        self._jobs_busy.add(job_id)
+        try:
+            async with self._job_lock:
+                return await self._run_job(job_id, send)
+        finally:
+            self._jobs_busy.discard(job_id)
+
+    async def _run_job(self, job_id: int, caller) -> bool:
+        job = jobs.get(job_id)   # read again: it may be paused or gone since it was claimed
+        if job is None or (job["paused"] and caller is None):
+            return False
+        result: dict = {}
+
+        async def forward(msg: dict) -> None:
+            nonlocal caller
+            if caller is None:
+                return
+            try:
+                await caller(msg)
+            except (ConnectionError, RuntimeError):   # they left: the job still finishes
+                caller = closed
+
+        async def closed(msg: dict) -> None:
+            return
+
+        async def send(msg: dict) -> None:
+            if msg.get("type") in ("done", "error"):
+                result.update(msg)   # passed on after delivery
+            else:
+                await forward(msg)
+
+        try:
+            rec = recipes.get(job["recipe"]) if job.get("recipe") else None
+            if job.get("recipe") and rec is None:
+                result.update(type="error", message=f"no recipe named {job['recipe']!r}")
+            else:
+                if rec:
+                    recipes.record_run(rec["name"])
+                await asyncio.wait_for(self._run_saved(
+                    rec["prompt"] if rec else job["prompt"], f"job:{job['id']}",
+                    f'job "{job["title"]}"', "job", "job", send), JOB_TIMEOUT_S)
+        except Exception as e:
+            result.update(type="error", message=f"{type(e).__name__}: {str(e)[:160]}")
+        ok = result.get("type") == "done"
+        if not ok:
+            result.setdefault("type", "error")
+            result.setdefault("message", "no answer")
+            self.log.emit("error", f"job #{job['id']} failed: {result['message']}"[:200],
+                          ok=False, trigger="job")
+        else:
+            ok = await self._deliver_job(job, result)
+        jobs.record(job["id"], ok)
+        await forward(result)
+        return ok
+
+    async def _deliver_job(self, job: dict, done: dict) -> bool:
+        """Send the answer to the phone. A private one never leaves the laptop."""
+        from amrit.telegram import PRIVATE_NOTICE, plain
+
+        title = f"⏰ {job['title']}"
+        if self.router.privacy or self.focus_on:
+            why = "local-only mode" if self.router.privacy else "focus mode"
+            self.log.emit("notify", f'job #{job["id"]} not sent: {why}', trigger="job")
+            return True
+        private = bool(done.get("private") or done.get("sensitive"))
+        text = PRIVATE_NOTICE if private else redact(plain(done.get("text") or "")) or "(empty answer)"
+        if self.telegram and self.telegram.chat_id is not None:
+            try:
+                await self.telegram.say(f"{title}\n\n{text}")
+            except Exception as e:
+                self.log.emit("notify", f"job #{job['id']} not sent: {type(e).__name__}: "
+                              f"{str(e)[:120]}", ok=False, trigger="job")
+                return False
+            self.log.emit("notify", f'phone chat: "{title}"', trigger="job", channel="telegram")
+            return True
+        return await self._notify(text if private else text[:300], title, "job")
+
+    async def _m_job_list(self, params, send, reader) -> None:
+        await send({"type": "jobs", "enabled": self.cfg.jobs_enabled,
+                    "jobs": [{**j, "describe": jobs.describe(j["schedule"])}
+                             for j in jobs.list_all()]})
+
+    async def _m_job_add(self, params, send, reader) -> None:
+        try:
+            job = jobs.add(str(params.get("schedule", "")), params.get("recipe"),
+                           params.get("prompt"), params.get("title"))
+        except ValueError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        self.log.emit("file_write", f"jobs: added #{job['id']}", trigger="you")
+        await send({"type": "job", "job": {**job, "describe": jobs.describe(job["schedule"])}})
+
+    async def _job_change(self, send, params, verb: str, change) -> None:
+        job_id = str(params.get("id", ""))[:12]
+        if not change(job_id):
+            await send({"type": "error", "message": f"no job #{job_id} (amrit job list)"})
+            return
+        self.log.emit("file_write", f"jobs: {verb} #{job_id}", trigger="you")
+        await send({"type": "ok"})
+
+    async def _m_job_pause(self, params, send, reader) -> None:
+        await self._job_change(send, params, "paused", lambda i: jobs.set_paused(i, True))
+
+    async def _m_job_resume(self, params, send, reader) -> None:
+        await self._job_change(send, params, "resumed", lambda i: jobs.set_paused(i, False))
+
+    async def _m_job_delete(self, params, send, reader) -> None:
+        await self._job_change(send, params, "removed", jobs.delete)
+
+    async def _m_job_run(self, params, send, reader) -> None:
+        job = jobs.get(str(params.get("id", "")))
+        if job is None:
+            await send({"type": "error", "message": f"no job #{str(params.get('id', ''))[:12]}"
+                                                    " (amrit job list)"})
+            return
+        await self.run_job(job["id"], send)
 
     async def _m_access(self, params, send, reader) -> None:
         """What Amrit can reach right now, for the Access view. Labels only, never secrets."""

@@ -139,3 +139,24 @@ def test_settings_snippet():
     for name in ("Stop", "Notification"):
         assert hooks[name][0]["hooks"][0]["type"] == "command"
         assert hooks[name][0]["hooks"][0]["command"].endswith(" hook")
+
+
+def test_notify_held_in_local_only_mode(monkeypatch):
+    """Local-only mode keeps every outbound call local: no ntfy push, no card push."""
+    sent = []
+    monkeypatch.setattr("amrit.notify.send_ntfy", lambda s, t, message, **kw: sent.append(message))
+    monkeypatch.setattr("amrit.phone.push_card", lambda *a, **kw: sent.append("card"))
+    _with_topic()
+
+    async def fn():
+        await client.call("privacy", {"on": True})
+        params = {"source": "claude-code", "event": "Notification", "project": "p",
+                  "message": "x", "session": "s1"}
+        await client.call("agent_hook", params)
+        await client.call("timer", {"action": "start", "minutes": 1, "label": "t"})
+        await client.call("timer", {"action": "stop"})
+        held = (await client.call("log", {"type": "notify"}))["events"]
+        return held
+
+    run_with_daemon(fn)
+    assert sent == []
