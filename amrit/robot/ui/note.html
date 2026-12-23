@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amrit: quick note</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0C1228; }
+  body { display: flex; align-items: center; padding: 0 14px; box-sizing: border-box; }
+  input {
+    flex: 1; background: transparent; border: 0; outline: 0; color: #E6EAF7; caret-color: #FF5A78;
+    font: 14px "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  }
+  input::placeholder { color: #8E98B8; }
+</style>
+</head>
+<body>
+  <input id="note" type="text" maxlength="400" autofocus aria-label="Quick note"
+         placeholder="One line. Start with task: to make a task card. Enter saves, Esc closes.">
+  <script src="note.js"></script>
+</body>
+</html>

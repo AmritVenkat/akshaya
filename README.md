@@ -22,7 +22,7 @@ amrit keys add groq      # paste a free key from console.groq.com (hidden input)
 amrit start             # daemon + robot + Ollama; `amrit stop` closes all three
 ```
 
-`amrit start` opens the desktop app (`desktop/`, build it once with `cargo build --release`): the floating robot plus a tray icon. Click the robot for its ring menu, drag it to move it. The Amrit window opens from the menu or the tray and frees its memory when closed. `--tray` starts with no robot, `--qt` uses the old Qt robot (lighter for now: about 63 MB against about 115 MB for the WebView2 robot).
+`amrit start` opens the desktop app (`desktop/`, build it once with `cargo build --release`): the floating robot plus a tray icon. Click the robot for its ring menu, drag it to move it. The Amrit window opens from the menu or the tray and frees its memory when closed. `--tray` starts with no robot, `--qt` uses the old Qt robot. The robot is drawn natively in Rust (no browser): about 6 MB and 4% of one CPU core, against about 63 MB for the Qt robot.
 
 `amrit start` starts Ollama only while the local model is on (`amrit local on|off`):
 with it off, nothing local runs and Ollama uses no RAM.
