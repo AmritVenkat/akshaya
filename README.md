@@ -347,6 +347,22 @@ While plugged in, Amrit keeps the laptop from sleeping so schedules run (the scr
 still turn off); on battery normal sleep returns. `[schedule] keep_awake_plugged = false`
 turns this off.
 
+## Recipes
+
+A recipe is a request you saved, run again by name.
+
+- **Offers:** after a chat turn that used two or more tools, Amrit may make a "Save recipe" card.
+  Nothing is saved until you press Yes (laptop or phone). At most one offer every 10 minutes.
+  A No is remembered. Replies that used private data (mail, files, repos, health) are never offered.
+- **CLI:** `amrit recipe list`, `amrit recipe run <name>`, `amrit recipe rm <name>`,
+  `amrit recipe add "<prompt>" [--name x]` (no card: you typed it).
+- **Phone chat:** `/recipes` lists up to 15, `/run <name>` runs one. A private answer stays on
+  the laptop, as in normal chat.
+
+A run is a fresh conversation through the normal chat, so changes still need a Yes on a card.
+Up to 50 recipes of 1000 characters each, stored in `~/.amrit/recipes.json`.
+Turn offers off with `[recipes] offer = false`; `min_tools` sets the threshold.
+
 ## Phone alerts (ntfy)
 
 1. Install **ntfy** from the Play Store.
@@ -366,7 +382,8 @@ Chat with Amrit from your phone and answer Yes/No cards there.
 4. `amrit phone pair`
 5. Send the shown `/pair 123456` to your bot. The code works for 10 minutes.
 
-Commands: `/help`, `/new`, `/inbox`, `/today`, `/focus [minutes]`, `/stop`, `/status`.
+Commands: `/help`, `/new`, `/inbox`, `/today`, `/focus [minutes]`, `/stop`, `/status`,
+`/recipes`, `/run <name>`.
 `amrit phone status` shows whether a chat is paired; `amrit phone unpair` removes it.
 
 - Only the paired chat can talk to Amrit. Anyone else is told the bot is private.

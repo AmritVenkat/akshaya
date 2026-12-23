@@ -20,9 +20,9 @@ GitHub Actions + ntfy watchers (24/7 alerts with the laptop off).
 ## Next (in order)
 1. **Done: Phone chat (Telegram bot)**: talk to Amrit from your phone, get Yes/No approval buttons there.
    Free Bot API, token in the keyring, off in local-only mode, only your chat id is answered.
-2. **Skills that learn (Hermes-style)**: after a multi-step job Amrit offers to save it as a named
-   recipe ("weekly LeetCode report"), runnable again from chat, the ring menu or a schedule.
-   Saving a recipe is an Approvals card.
+2. **Done: Skills that learn (Hermes-style)**: after a multi-step job Amrit offers to save it as a named
+   recipe ("weekly LeetCode report"), runnable again from the CLI or the phone
+   chat (ring menu and schedule: later). Saving a recipe is an Approvals card.
 3. **Recurring jobs**: "every weekday 8am do X" on the existing daemon scheduler, listed and
    pausable in the window.
 4. **Cloud watchers on free GitHub Actions**: internships (software / ML / hardware from your

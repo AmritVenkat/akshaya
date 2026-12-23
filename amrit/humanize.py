@@ -20,6 +20,7 @@ TOOLS = {
     "tasks": "Reading your tasks",
     "tasks.create": "Creating a Google Task",
     "note.write": "Writing the note",
+    "recipes.save": "Saving the recipe",
     "mail": "Reading your mail",
 }
 
@@ -38,6 +39,8 @@ def humanize(ev: dict) -> str:
         return f"{who}: {s[:60]}"
     if t == "user_input":
         m = re.search(r'"(.+)"', s)
+        if ev.get("trigger") == "recipe":
+            return f"Running recipe: {(m.group(1) if m else s)[:44]}"
         if ev.get("trigger") == "phone":
             return f"Phone: {(m.group(1) if m else s)[:48]}"
         return f"Reading: {m.group(1)[:48]}" if m else "Reading your message"

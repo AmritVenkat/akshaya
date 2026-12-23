@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from amrit import config
+from amrit import config, recipes
 from amrit.naming import bot_name
 from amrit.redact import add_secret, redact
 
@@ -41,7 +41,9 @@ HELP = """Just type to chat.
 /today  today's morning drop
 /focus [minutes]  start a focus timer (default 25)
 /stop  stop the timer
-/status  is Amrit online"""
+/status  is Amrit online
+/recipes  your saved recipes
+/run <name>  run a recipe"""
 
 
 class TelegramError(RuntimeError):
@@ -290,6 +292,18 @@ class PhoneChat:
             await self.say(f"{bot_name()} is online.\nLocal-only: off\n"
                            f"Cards waiting: {d.approvals.pending_count()}"
                            + ("\nFocus is on." if d.focus_on else ""))
+        elif cmd == "/recipes":
+            saved = recipes.list_all()
+            more = f"\n…and {len(saved) - 15} more" if len(saved) > 15 else ""
+            await self.say("\n".join(f"{r['name']}  {r['title']}" for r in saved[:15]) + more
+                           if saved else "No recipes saved yet.")
+        elif cmd == "/run":
+            rec = recipes.get(arg)
+            if rec is None:
+                await self.say("Use /run <name>. /recipes lists them.")
+                return
+            async with self._turn:
+                await self._chat(rec["prompt"], rec["name"])
         else:
             await self.say("I don't know that command. /help")
 
@@ -303,18 +317,25 @@ class PhoneChat:
                 pass
             await asyncio.sleep(4)
 
-    async def _chat(self, text: str) -> None:
+    async def _chat(self, text: str, recipe: str | None = None) -> None:
+        """One chat turn. With `recipe`, run that recipe: a fresh conversation that leaves
+        the phone history alone and is never offered as a new recipe."""
         chat = self.chat_id
         messages = self.history[-HISTORY:] + [{"role": "user", "content": text}]
         result: dict = {}
+        turn = recipes.Turn()
 
         async def send(msg: dict) -> None:
+            turn.see(msg)
             if msg.get("type") in ("done", "error"):
                 result.update(msg)
 
         typing = asyncio.create_task(self._typing(chat))
         try:
-            await self.d.agent.chat(messages, "phone", send)
+            if recipe:
+                await self.d.run_recipe(recipe, send, "phone")
+            else:
+                await self.d.agent.chat(messages, "phone", send)
         except Exception as e:
             result.update(type="error", message=type(e).__name__)
             self.d.log.emit("error", f"phone chat: {type(e).__name__}: {str(e)[:160]}", ok=False)
@@ -331,8 +352,12 @@ class PhoneChat:
                             run_id=result.get("run_id"), trigger="phone")
             await self.say(PRIVATE_NOTICE)
             return
-        self.history = (messages + [{"role": "assistant", "content": result["text"]}])[-HISTORY:]
+        if not recipe:
+            self.history = (messages
+                            + [{"role": "assistant", "content": result["text"]}])[-HISTORY:]
         await self.say(plain(result["text"]) or "(empty answer)")
+        if not recipe:   # after the answer, so the card arrives below it
+            self.d.offer_recipe(text, turn)
 
     async def say(self, text: str, chat: int | None = None) -> None:
         chat = self.chat_id if chat is None else chat

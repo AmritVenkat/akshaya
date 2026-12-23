@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from amrit.naming import bot_name
-from amrit import organize
+from amrit import organize, recipes
 from amrit.connectors import google as gg
 
 Emit = Callable[..., Awaitable[None]]
@@ -57,6 +57,9 @@ def plan(card: dict) -> list[str]:
     if kind == "undo_organize":
         return [f"Move {p.get('count', '?')} file(s) back to where they were in "
                 f"{Path(p.get('folder', '')).name}"]
+    if kind == recipes.KIND:
+        return [f"Save it as recipe \"{p['name']}\" in ~/.amrit/recipes.json",
+                f"It will run: {p['prompt']}"]
     return [f"unknown card kind {kind}"]
 
 
@@ -130,6 +133,12 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
                 f", {len(res['skipped'])} could not go back" if res["skipped"] else "")
             await emit("file_write", f"organize undo: moved {res['moved_back']} file(s) back",
                        path=p.get("folder", ""))
+    elif kind == recipes.KIND:
+        rec = await step("recipes.save", recipes.save, p["prompt"], p.get("tools"), p.get("name"),
+                         p.get("title"))
+        if rec:
+            done[-1] = f"saved recipe {rec['name']} (run it: amrit recipe run {rec['name']})"
+            await emit("file_write", f"recipes: saved {rec['name']}", path=str(recipes.path()))
     else:
         failed.append(f"unknown kind {kind}")
 

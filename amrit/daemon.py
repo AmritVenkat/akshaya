@@ -21,7 +21,7 @@ from amrit import __version__, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, phone
+from amrit import actions, agent_bridge, phone, recipes
 from amrit.approvals import Approvals
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.humanize import humanize
@@ -313,6 +313,8 @@ class Daemon:
         await emit("approval_answer", f'{"YES" if yes else "NO"} → "{card["title"]}" (via {by})',
                    card_id=card_id, answer=yes)
         if not yes:
+            if card["kind"] == recipes.KIND:
+                recipes.decline(card["payload"]["prompt"])
             return {"card": card, "status": "rejected"}
         try:
             status, result = await actions.execute(card, config.home(), emit,
@@ -637,7 +639,95 @@ class Daemon:
         task = params.get("task", "chat")
         if task not in self.cfg.routes:
             task = "chat"
-        await self.agent.chat(clean, params.get("trigger", "you"), send, task=task)
+        turn = recipes.Turn()
+
+        async def watched(msg: dict) -> None:
+            turn.see(msg)
+            if msg.get("type") == "done":   # before it goes out, so the caller sees the offer
+                card = self.offer_recipe(clean[-1]["content"], turn)
+                if card:
+                    await send({"type": "event", "event": card})
+            await send(msg)
+
+        await self.agent.chat(clean, params.get("trigger", "you"), watched, task=task)
+
+    # ---- recipes -------------------------------------------------------
+
+    def offer_recipe(self, prompt: str, turn: recipes.Turn) -> dict | None:
+        """After a multi-tool turn, make a "save this?" card. Returns its log event.
+        Never for private or sensitive replies, and never breaks the chat."""
+        done = turn.done
+        if (not self.cfg.recipes_offer or not done or done.get("private") or done.get("sensitive")
+                or len(turn.tools) < max(1, self.cfg.recipes_min_tools)
+                or len(redact(prompt).strip()) > recipes.MAX_PROMPT
+                or len(prompt.split()) < 3):   # greetings like "good morning" aren't recipes
+            return None
+        try:
+            waiting = any(c["kind"] == recipes.KIND for c in self.approvals.list("pending", 200)
+                          if recipes.prompt_hash(c["payload"]["prompt"])
+                          == recipes.prompt_hash(prompt))
+            if waiting or not recipes.claim_offer(prompt):
+                return None
+            s = recipes.suggest(prompt, list(turn.tools))
+            cid = self.approvals.add(recipes.KIND, f'Save recipe "{s["title"]}"', {
+                **s, "why": "Save this as a recipe so you can run it again by name"})
+            ev = self.log.emit("approval_requested",
+                               f'"Save recipe {s["title"]}" → waiting for your yes/no',
+                               run_id=done.get("run_id"), trigger="system", card_id=cid)
+            # the phone chat hears about it through approvals.on_add; ntfy is pushed here
+            if (self.cfg.ntfy_topic and self.cfg.phone_approvals and not self.router.privacy
+                    and not self.focus_on):
+                self._spawn(self._push_ntfy_card(cid))
+            return ev
+        except Exception as e:
+            self.log.emit("error", f"recipe offer: {type(e).__name__}: {str(e)[:120]}", ok=False)
+            return None
+
+    async def _push_ntfy_card(self, card_id: int) -> None:
+        try:
+            await asyncio.to_thread(phone.push_card, self.cfg.ntfy_server, self.cfg.ntfy_topic,
+                                    self.approvals.get(card_id))
+        except Exception as e:   # never log the URL: it holds the topic
+            self.log.emit("notify", f"phone push failed: {type(e).__name__}", ok=False)
+
+    async def run_recipe(self, name: str, send, trigger: str = "recipe") -> None:
+        """Run a saved prompt as a fresh chat. Recipe runs are never offered again."""
+        rec = recipes.get(name)
+        if rec is None:
+            await send({"type": "error", "message": f"no recipe named {str(name)[:40]!r} "
+                                                    "(amrit recipe list)"})
+            return
+        conversation = f"recipe:{rec['name']}"
+        run = self.log.new_run("recipe", conversation)
+        ev = self.log.emit("user_input", f'recipe "{rec["title"]}"', run_id=run,
+                           trigger="recipe", conversation=conversation)
+        await send({"type": "event", "event": ev})
+        recipes.record_run(rec["name"])
+        await self.agent.chat([{"role": "user", "content": rec["prompt"]}], trigger, send)
+
+    async def _m_recipe_run(self, params, send, reader) -> None:
+        await self.run_recipe(str(params.get("name", "")), send)
+
+    async def _m_recipe_list(self, params, send, reader) -> None:
+        await send({"type": "recipes", "recipes": recipes.list_all()})
+
+    async def _m_recipe_add(self, params, send, reader) -> None:
+        """Manual save: you typed the prompt yourself, so no card."""
+        try:
+            rec = recipes.save(str(params.get("prompt", "")), name=params.get("name"))
+        except ValueError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        self.log.emit("file_write", f"recipes: saved {rec['name']}", trigger="you")
+        await send({"type": "recipe", "recipe": rec})
+
+    async def _m_recipe_delete(self, params, send, reader) -> None:
+        name = str(params.get("name", ""))
+        if not recipes.delete(name):
+            await send({"type": "error", "message": f"no recipe named {name[:40]!r}"})
+            return
+        self.log.emit("file_write", f"recipes: removed {name[:40]}", trigger="you")
+        await send({"type": "ok"})
 
     async def _m_access(self, params, send, reader) -> None:
         """What Amrit can reach right now, for the Access view. Labels only, never secrets."""

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from amrit.naming import bot_name
@@ -160,8 +161,13 @@ def _chat_loop(history: list[dict], level: str) -> int:
 
 
 async def _chat_turn(history: list[dict], level: str) -> str | None:
+    return await _render(client.stream("chat", {"messages": history, "trigger": "you"}), level)
+
+
+async def _render(stream, level: str) -> str | None:
+    """Print one streamed answer. Returns its text, or None if it failed."""
     started_text = False
-    async for msg in client.stream("chat", {"messages": history, "trigger": "you"}):
+    async for msg in stream:
         kind = msg.get("type")
         if kind == "event":
             if level == "quiet":
@@ -187,6 +193,39 @@ async def _chat_turn(history: list[dict], level: str) -> str | None:
                 console.print()
             return msg.get("text", "")
     return None
+
+
+def recipe_cmd(action: str, arg: str | None, name: str | None) -> int:
+    if action == "list":
+        res = _call("recipe_list")
+        if res is None:
+            return 1
+        if not res["recipes"]:
+            console.print('No recipes yet. Add one: amrit recipe add "<prompt>"')
+        for r in res["recipes"]:
+            console.print(f"  {r['name']}  [dim]runs: {r['runs']}[/]  {escape(r['title'])}")
+        return 0
+    if not arg:
+        err.print(f"[red]Usage:[/] amrit recipe {action} <{'prompt' if action == 'add' else 'name'}>")
+        return 1
+    if action == "add":
+        res = _call("recipe_add", {"prompt": arg, "name": name})
+        if res is None:
+            return 1
+        console.print(f"Saved. Run it: amrit recipe run {res['recipe']['name']}")
+        return 0
+    if action == "rm":
+        if _call("recipe_delete", {"name": arg}) is None:
+            return 1
+        console.print(f"Removed {escape(arg)}.")
+        return 0
+    try:
+        level = config.load().verbosity
+        text = asyncio.run(_render(client.stream("recipe_run", {"name": arg}), level))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+    return 0 if text is not None else 1
 
 
 # ---- watch / log ----------------------------------------------------------
@@ -858,6 +897,11 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("chat", help=f"talk to {bot_name()}")
     c.add_argument("-v", "--verbosity", choices=["quiet", "normal", "debug"])
 
+    rc = sub.add_parser("recipe", help="saved requests you can run again by name")
+    rc.add_argument("action", nargs="?", choices=["list", "run", "rm", "add"], default="list")
+    rc.add_argument("arg", nargs="?", help="recipe name, or the prompt for add")
+    rc.add_argument("--name", help="name for a new recipe")
+
     w = sub.add_parser("watch", help=f"live feed of everything {bot_name()} does")
     w.add_argument("--type", action="append", dest="types", help="only this event type")
     w.add_argument("--debug", action="store_true", help="show full event details")
@@ -940,6 +984,8 @@ def main(argv: list[str] | None = None) -> int:
         return {"start": daemon_start, "stop": daemon_stop, "status": daemon_status}[args.action]()
     if args.cmd == "chat":
         return chat(args.verbosity)
+    if args.cmd == "recipe":
+        return recipe_cmd(args.action, args.arg, args.name)
     if args.cmd == "watch":
         return watch(args.types, args.debug)
     if args.cmd == "log":

@@ -38,7 +38,7 @@ EVENT_TYPES = {
     "agent_hook",
 }
 
-TRIGGERS = {"you", "voice", "schedule", "robot", "system", "phone"}
+TRIGGERS = {"you", "voice", "schedule", "robot", "system", "phone", "recipe"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
