@@ -3,8 +3,8 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from akshaya import feeds, morning
-from akshaya.hub import ConnectorError
+from amrit import feeds, morning
+from amrit.hub import ConnectorError
 from tests.test_phase5 import setup
 
 
@@ -123,7 +123,7 @@ def test_cloud_window_and_tz():
 
 
 def test_morning_chat_intent():
-    from akshaya.agent import MORNING_INTENT
+    from amrit.agent import MORNING_INTENT
 
     assert MORNING_INTENT.search("good morning") and MORNING_INTENT.search("show my morning drop")
     assert not MORNING_INTENT.search("good morning, write a binary search for me")

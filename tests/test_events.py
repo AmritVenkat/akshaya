@@ -3,8 +3,8 @@ import time
 
 import pytest
 
-from akshaya import config
-from akshaya.events import EventLog, parse_since
+from amrit import config
+from amrit.events import EventLog, parse_since
 
 
 def make_log():

@@ -2,11 +2,11 @@ import asyncio
 
 import pytest
 
-from akshaya import config
-from akshaya.events import EventLog
-from akshaya.keys import KeyStore
-from akshaya.llm import ModelError
-from akshaya.router import Router
+from amrit import config
+from amrit.events import EventLog
+from amrit.keys import KeyStore
+from amrit.llm import ModelError
+from amrit.router import Router
 from tests.fakes import DictBackend, FakeLocal, ScriptedCloud
 
 MSGS = [{"role": "user", "content": "hi"}]
@@ -139,8 +139,8 @@ def test_keystore_never_stores_secret_in_sqlite():
 def test_local_model_off_never_calls_ollama():
     import pytest
 
-    from akshaya.llm import ModelError
-    from akshaya.router import LocalOff
+    from amrit.llm import ModelError
+    from amrit.router import LocalOff
 
     r, c, _ = setup(groq_behaviour={"secret-g1": "500", "secret-g2": "500"}, gemini_keys=())
     r.set_local(False)

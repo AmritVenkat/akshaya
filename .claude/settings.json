@@ -33,6 +33,9 @@
       "PowerShell(git push --force:*)",
       "PowerShell(git reset --hard:*)",
       "PowerShell(Remove-Item -Recurse:*)",
+      "Read(~/.amrit/keys-import.toml)",
+      "Read(~/.amrit/credentials.json)",
+      "Read(~/.amrit/token.json)",
       "Read(~/.akshaya/keys-import.toml)",
       "Read(~/.akshaya/credentials.json)",
       "Read(~/.akshaya/token.json)"

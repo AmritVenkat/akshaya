@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from akshaya.connectors import health as hl
+from amrit.connectors import health as hl
 
 
 class Resp:
@@ -88,7 +88,7 @@ def test_summary_keeps_going_when_one_part_fails(monkeypatch):
 
 
 def test_hub_blocks_health_in_local_only_mode():
-    from akshaya.hub import ConnectorError
+    from amrit.hub import ConnectorError
     from tests.test_phase5 import setup
 
     cfg, log, ks, router, mem, ap, hub, model = setup()
@@ -98,7 +98,7 @@ def test_hub_blocks_health_in_local_only_mode():
 
 
 def test_fitness_question_stays_local(monkeypatch):
-    from akshaya.agent import Agent
+    from amrit.agent import Agent
     from tests.test_phase5 import setup
 
     cfg, log, ks, router, mem, ap, hub, model = setup()

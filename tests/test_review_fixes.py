@@ -5,14 +5,14 @@ import math
 
 import pytest
 
-from akshaya import actions, config
-from akshaya.agent import Agent
-from akshaya.approvals import Approvals
-from akshaya.connectors import google as gg
-from akshaya.events import EventLog
-from akshaya.keys import KeyStore
-from akshaya.memory import Memory
-from akshaya.router import Router
+from amrit import actions, config
+from amrit.agent import Agent
+from amrit.approvals import Approvals
+from amrit.connectors import google as gg
+from amrit.events import EventLog
+from amrit.keys import KeyStore
+from amrit.memory import Memory
+from amrit.router import Router
 from tests.fakes import DictBackend, FakeLocal, ScriptedCloud
 
 
@@ -110,7 +110,7 @@ def test_calendar_bodies(monkeypatch):
 
 
 def test_card_never_stuck_approved_when_execute_crashes(monkeypatch):
-    from akshaya.daemon import Daemon
+    from amrit.daemon import Daemon
 
     config.ensure_home()
     d = Daemon(config.load(), clients={"ollama": FakeLocal()},
@@ -129,7 +129,7 @@ def test_card_never_stuck_approved_when_execute_crashes(monkeypatch):
 
 
 def test_inbox_card_text_is_not_markup(capsys):
-    from akshaya import cli_connectors
+    from amrit import cli_connectors
 
     cli_connectors._show_card({"id": 1, "kind": "hackathon", "title": "Evil [/x] [link=http://a]",
                                "score": 7, "payload": {"url": "[bold]x[/bold]"},

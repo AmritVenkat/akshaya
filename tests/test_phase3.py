@@ -2,15 +2,15 @@ import asyncio
 import subprocess
 from pathlib import Path
 
-from akshaya import config
-from akshaya.agent import Agent
-from akshaya.events import EventLog
-from akshaya.files import FileIndex
-from akshaya.keys import KeyStore
-from akshaya.memory import Memory
-from akshaya.projects import find_repos, scan_repo
-from akshaya.router import Router
-from akshaya.safety import is_denied_file
+from amrit import config
+from amrit.agent import Agent
+from amrit.events import EventLog
+from amrit.files import FileIndex
+from amrit.keys import KeyStore
+from amrit.memory import Memory
+from amrit.projects import find_repos, scan_repo
+from amrit.router import Router
+from amrit.safety import is_denied_file
 from tests.fakes import DictBackend, FakeLocal, ScriptedCloud
 
 DEAD_OLLAMA = "http://127.0.0.1:9"  # nothing listens: embeddings unavailable
@@ -35,7 +35,7 @@ def test_facts_and_context():
 
 def test_denied_files():
     for name in [".env", "id_rsa", "server.pem", "client_secret_123.json", "my-passwords.txt",
-                 "credentials.json", "akshaya.sqlite3"]:
+                 "credentials.json", "amrit.sqlite3"]:
         assert is_denied_file(Path("C:/x") / name), name
     assert is_denied_file(Path("C:/u/.ssh/config"))
     assert is_denied_file(Path("C:/p/node_modules/a/index.js"))
@@ -137,8 +137,8 @@ def test_normal_question_uses_cloud(tmp_path):
 
 
 def test_keys_import_moves_to_keyring_and_deletes(monkeypatch):
-    import akshaya.cli as cli
-    from akshaya.keys import KeyStore as RealKS
+    import amrit.cli as cli
+    from amrit.keys import KeyStore as RealKS
 
     backend = DictBackend()
     monkeypatch.setattr(cli, "_keystore", lambda: RealKS(config.db_path(), backend))
@@ -148,5 +148,5 @@ def test_keys_import_moves_to_keyring_and_deletes(monkeypatch):
     f.write_text('[groq]\ngroq1 = "gsk_abc"\ngroq2 = ""\n[weird]\nx = "y"\n', encoding="utf-8")
     assert cli.keys_import(None) == 0
     assert not f.exists()
-    assert backend.get_password("akshaya-agent", "groq:groq1") == "gsk_abc"
-    assert backend.get_password("akshaya-agent", "groq:groq2") is None
+    assert backend.get_password("amrit-agent", "groq:groq1") == "gsk_abc"
+    assert backend.get_password("amrit-agent", "groq:groq2") is None

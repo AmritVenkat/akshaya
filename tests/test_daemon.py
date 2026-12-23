@@ -2,11 +2,11 @@
 
 import asyncio
 
-from akshaya import client, config
-from akshaya.daemon import Daemon
-from akshaya.keys import KeyStore
+from amrit import client, config
+from amrit.daemon import Daemon
+from amrit.keys import KeyStore
 from tests.fakes import DictBackend
-from akshaya.llm import CallStats, ModelError
+from amrit.llm import CallStats, ModelError
 
 
 class FakeModel:

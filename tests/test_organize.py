@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from akshaya import actions, organize
-from akshaya.agent import Agent
+from amrit import actions, organize
+from amrit.agent import Agent
 from tests.test_phase5 import setup
 
 
@@ -42,11 +42,11 @@ def test_plan_sorts_by_type_and_skips_risky_files(home):
     assert "Move 5 files in Downloads" in organize.describe(p)
 
 
-def test_resolve_refuses_unsafe_folders(home, akshaya_home):
+def test_resolve_refuses_unsafe_folders(home, amrit_home):
     (home / ".ssh").mkdir()
     (home / "AppData" / "Local").mkdir(parents=True)
     for bad in (str(home), str(home / ".ssh"), str(home / "AppData" / "Local"),
-                str(home.parent), "C:/Windows", str(akshaya_home), "nowhere-folder"):
+                str(home.parent), "C:/Windows", str(amrit_home), "nowhere-folder"):
         with pytest.raises(organize.OrganizeError):
             organize.resolve(bad)
 
@@ -113,9 +113,9 @@ async def _noop(*a, **k):
 
 
 def test_find_names_matches_short_words_whole(tmp_path):
-    from akshaya.events import EventLog
-    from akshaya.files import FileIndex
-    from akshaya import config
+    from amrit.events import EventLog
+    from amrit.files import FileIndex
+    from amrit import config
 
     log = EventLog(config.db_path(), config.logs_dir())
     idx = FileIndex(log._db, log._lock, [], "http://127.0.0.1:9", "none")
@@ -133,7 +133,7 @@ def test_find_names_matches_short_words_whole(tmp_path):
 # ---- tool router ------------------------------------------------------------------------
 
 def test_tool_router_rules():
-    from akshaya.toolroute import choose
+    from amrit.toolroute import choose
 
     c = lambda t, **k: choose(t, **{"privacy": False, "private_ctx": False, "can_search": True, **k})
     assert c("what's the latest news on the ISRO launch").tool == "web"
@@ -153,7 +153,7 @@ def test_tool_router_rules():
 
 
 def test_chat_web_search_puts_results_in_data_block(monkeypatch):
-    import akshaya.agent as agent_mod
+    import amrit.agent as agent_mod
 
     cfg, log, ks, router, mem, ap, hub, model = setup({'<data source="web" url="https://example.com/a"': "OK-WEB"})
     ks.add("tavily", "t1", "x")
@@ -212,7 +212,7 @@ def test_learn_keeps_lasting_facts_from_user_messages():
 def test_router_catches_site_and_hackathon_questions():
     from datetime import date
 
-    from akshaya.toolroute import choose, web_queries
+    from amrit.toolroute import choose, web_queries
 
     msg = ("hey check though all those unstop , devpost all the webs....... which has submission "
            "around jan end and feb , it shoudl me reputed and interesting without using expensive components")
@@ -229,7 +229,7 @@ def test_router_catches_site_and_hackathon_questions():
 def test_add_hackathons_to_inbox_only_with_real_links(monkeypatch):
     import json as _json
 
-    import akshaya.agent as agent_mod
+    import amrit.agent as agent_mod
 
     extracted = _json.dumps([
         {"name": "**SunnyHacks Jan 2027**", "url": "&lt;https://sunnyhacks-jan-2027.devpost.com/&gt;",
@@ -263,14 +263,14 @@ def test_add_hackathons_to_inbox_only_with_real_links(monkeypatch):
 
 
 def test_json_objects_survives_cut_off_replies():
-    from akshaya.agent import _json_objects
+    from amrit.agent import _json_objects
 
     raw = '```json\n[{"name": "A {x}", "url": "u"}, {"name": "B", "url": "v"}, {"name": "C", "ur'
     assert [o["name"] for o in _json_objects(raw)] == ["A {x}", "B"]
 
 
 def test_task_intent_catches_everyday_wording():
-    from akshaya.agent import PROPOSE_INTENT as P
+    from amrit.agent import PROPOSE_INTENT as P
 
     for s in ["Create me new task ->  bucket list in the task , the task are 1. a, 2. b",
               "create a new task: buy milk", "make me a task for the essay", "new task: gym",
@@ -284,7 +284,7 @@ def test_task_intent_catches_everyday_wording():
 def test_bucket_list_becomes_one_task_card():
     import json as _json
 
-    import akshaya.agent as agent_mod
+    import amrit.agent as agent_mod
 
     reply = _json.dumps({"kind": "task", "title": "Bucket list", "due": None,
                          "notes": "1. Private messaging app\n2. Connecting same network multiple times"})

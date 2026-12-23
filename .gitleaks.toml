@@ -1,5 +1,5 @@
 # Secret scanning (runs in CI). Uses gitleaks' built-in rules.
-title = "akshaya"
+title = "amrit"
 
 [extend]
 useDefault = true
@@ -8,5 +8,5 @@ useDefault = true
 description = "Deliberately fake keys that test redaction, and the redaction patterns themselves"
 paths = [
   '''^tests/test_(events|phase3|redact|router)\.py$''',
-  '''^akshaya/redact\.py$''',
+  '''^amrit/redact\.py$''',
 ]

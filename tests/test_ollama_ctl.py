@@ -1,6 +1,6 @@
 import subprocess
 
-from akshaya import cli_robot, config, ollama_ctl
+from amrit import cli_robot, config, ollama_ctl
 
 
 def test_stop_quits_every_ollama_process(monkeypatch):
@@ -28,7 +28,7 @@ def test_robot_stop_without_pid_file_is_a_no_op():
 
 
 def test_cli_has_start_and_stop():
-    from akshaya.cli import build_parser
+    from amrit.cli import build_parser
 
     p = build_parser()
     assert p.parse_args(["start", "--no-robot"]).no_robot is True

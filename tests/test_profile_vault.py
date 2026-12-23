@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
-from akshaya import config
-from akshaya import profile as prof
-from akshaya.vault import Locked, Vault, VaultError, runnable
+from amrit import config
+from amrit import profile as prof
+from amrit.vault import Locked, Vault, VaultError, runnable
 
 
 def test_profile_clean_keeps_known_fields_and_safe_links():
@@ -121,7 +121,7 @@ def test_vault_detects_tampering(tmp_path):
 
 
 def test_vault_multi_chunk_roundtrip(tmp_path, monkeypatch):
-    import akshaya.vault as vm
+    import amrit.vault as vm
     monkeypatch.setattr(vm, "CHUNK", 1000)
     data = bytes(range(256)) * 20                                 # 5120 bytes, 6 chunks
     (tmp_path / "big.bin").write_bytes(data)
@@ -210,52 +210,77 @@ def test_daemon_vault_methods(tmp_path):
 
 
 def test_rename_migrates_keys_and_google_from_old_names(monkeypatch, tmp_path):
-    from akshaya import keys
-    from akshaya.connectors import google as gg
+    from amrit import keys
+    from amrit.connectors import google as gg
     from tests.fakes import DictBackend as FakeKeyring
 
     kr = FakeKeyring()
-    kr.set_password(keys.LEGACY_SERVICE, "groq:main", "secret-1")
+    kr.set_password(keys.LEGACY_SERVICES[-1], "groq:main", "secret-1")
     ks = keys.KeyStore(tmp_path / "k.db", backend=kr)
     assert ks.secret("groq", "main") == "secret-1"
     assert kr.get_password(keys.SERVICE, "groq:main") == "secret-1"   # copied across
     ks.remove("groq", "main")
-    assert kr.get_password(keys.LEGACY_SERVICE, "groq:main") is None
+    assert kr.get_password(keys.LEGACY_SERVICES[-1], "groq:main") is None
 
-    kr.set_password(gg.LEGACY_SERVICE, gg.KEYRING_USER, "{}")
+    kr.set_password(gg.LEGACY_SERVICES[-1], gg.KEYRING_USER, "{}")
     monkeypatch.setattr(gg, "_keyring", lambda: kr)
     assert gg.is_connected() and kr.get_password(gg.SERVICE, gg.KEYRING_USER) == "{}"
 
 
 def test_home_moves_old_data_folder(monkeypatch, tmp_path):
-    monkeypatch.delenv("AKSHAYA_HOME", raising=False)
+    monkeypatch.delenv("AMRIT_HOME", raising=False)
     monkeypatch.delenv("BUDDY_HOME", raising=False)
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
     (tmp_path / ".buddy").mkdir()
     (tmp_path / ".buddy" / "config.toml").write_text("x")
-    assert config.home() == tmp_path / ".akshaya"
-    assert (tmp_path / ".akshaya" / "config.toml").exists() and not (tmp_path / ".buddy").exists()
+    assert config.home() == tmp_path / ".amrit"
+    assert (tmp_path / ".amrit" / "config.toml").exists() and not (tmp_path / ".buddy").exists()
 
 
 def test_db_path_adopts_old_database():
     old = config.home() / "buddy.sqlite3"
     config.home().mkdir(parents=True, exist_ok=True)
     old.write_bytes(b"x")
-    assert config.db_path().name == "akshaya.sqlite3" and config.db_path().exists()
+    assert config.db_path().name == "amrit.sqlite3" and config.db_path().exists()
     assert not old.exists()
 
 
-def test_bot_name_from_profile_everywhere():
-    from akshaya import profile
-    from akshaya.naming import DEFAULT, bot_name, clean
+def test_bot_name_is_fixed_to_amrit():
+    from amrit import profile
+    from amrit.naming import CREDIT, bot_name
 
-    assert clean("  Jarvis  ") == "Jarvis" and clean("Friday 2.0") == "Friday 2.0"
-    assert clean("<script>") == "" and clean("") == "" and clean("x" * 40) == "x" * 24
-    assert bot_name() == DEFAULT
-    p = profile.clean({"bot_name": "Spidey <b>"})
-    assert p["bot_name"] == ""          # bad names are dropped, not half-kept
-    profile.save({**profile.empty(), "bot_name": "Spidey"})
-    assert bot_name() == "Spidey"
-    from akshaya.agent import SYSTEM_PROMPT
+    assert bot_name() == "Amrit" and CREDIT == "Built by Amrit"
+    profile.save({**profile.empty(), "bot_name": "Spidey"})   # an old profile field is ignored
+    assert bot_name() == "Amrit" and "bot_name" not in profile.load()
+    from amrit.agent import SYSTEM_PROMPT
 
-    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Spidey,")
+    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Amrit,")
+
+
+def test_old_names_are_migrated(tmp_path, monkeypatch):
+    from amrit import config, keys
+    from amrit.connectors import google as gg
+
+    monkeypatch.delenv("AMRIT_HOME", raising=False)
+    monkeypatch.delenv("AKSHAYA_HOME", raising=False)
+    monkeypatch.delenv("BUDDY_HOME", raising=False)
+    monkeypatch.setattr(config.Path, "home", classmethod(lambda cls: tmp_path))
+    old = tmp_path / ".akshaya"
+    old.mkdir()
+    (old / "akshaya.sqlite3").write_bytes(b"")
+    assert config.home() == tmp_path / ".amrit" and not old.exists()
+    assert config.db_path().name == "amrit.sqlite3" and config.db_path().exists()
+
+    store = {("akshaya-agent", "groq:main"): "made-up-key", ("akshaya-agent", "google:oauth"): "{}"}
+
+    class KR:
+        def get_password(self, s, u): return store.get((s, u))
+        def set_password(self, s, u, v): store[(s, u)] = v
+        def delete_password(self, s, u): store.pop((s, u), None)
+
+    ks = keys.KeyStore(config.db_path(), KR())
+    assert ks.secret("groq", "main") == "made-up-key"
+    assert store[(keys.SERVICE, "groq:main")] == "made-up-key"
+    monkeypatch.setattr(gg, "_keyring", lambda: KR())
+    assert gg.read_secret("google:oauth") == "{}" and store[(gg.SERVICE, "google:oauth")] == "{}"
+

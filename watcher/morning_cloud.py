@@ -22,8 +22,8 @@ from pathlib import Path
 
 
 def _feeds():
-    path = Path(__file__).resolve().parent.parent / "akshaya" / "feeds.py"
-    spec = importlib.util.spec_from_file_location("akshaya_feeds", path)
+    path = Path(__file__).resolve().parent.parent / "amrit" / "feeds.py"
+    spec = importlib.util.spec_from_file_location("amrit_feeds", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

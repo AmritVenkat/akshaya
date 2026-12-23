@@ -1,24 +1,25 @@
-# Akshaya
+# Amrit
 
 Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 
 ## Layout
-- `akshaya/daemon.py` core service: TCP 127.0.0.1 + per-start token, JSON lines. CLI, robot, voice are thin clients (`akshaya/client.py`).
-- `akshaya/agent.py` agent loop; `toolroute.py` per-message local / cloud / web choice (rules, emits a `plan` event); `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
-- `akshaya/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
-- `akshaya/keys.py` secrets only in OS keyring; SQLite holds labels/status.
-- `akshaya/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
-- `akshaya/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval), `health.py` Google Health API (read-only, own keyring entry `google-health:oauth`, blocked in local-only mode); `akshaya/hub.py` caching + events; `cli_connectors.py` views.
-- `akshaya/approvals.py` cards + decisions; `actions.py` plan/execute after Yes; `organize.py` folder tidy plan/apply/undo (card kinds `organize`, `undo_organize`); `scout.py` hackathon pipeline; `morning.py` Morning Drop (hackathons/news/insights/today, saved to `~/.akshaya/morning/`), `feeds.py` Devpost/Unstop/Hacker News (stdlib only: also loaded by `watcher/morning_cloud.py`); `search.py` Tavily/Brave; `phone.py` ntfy Yes/No buttons; `ollama_ctl.py` starts/quits Ollama for `akshaya start|stop` and `local on|off`; scheduler lives in `daemon.py`.
-- `akshaya/robot/` Qt floating robot (`face.py` upside-down web-slinger drawing + springs (`ARM` free-arm poses), `strike()` = web shot, `shield()`/`hover`, shared `draw_web`/`web_splat`; `StrikeOverlay` in `app.py` draws the screen-wide web shot, `app.py` window/daemon link, `chip.py` live status chip + `MenuItem` + `humanize()`, `radial.py` the HUD ring menu, `sysinfo.py` CPU/RAM/battery via ctypes, `panel.py` + `ui/` the Akshaya window in QtWebEngine (`panel.js` core logic, `core.js` reactor + HUD, `intro.js` opening, `profile.js`, `vault.js`): page reaches the daemon only via `Bridge` and its `ALLOWED` methods, untrusted text goes in with `textContent` or the escaping `md()`); `voice.py` push-to-talk faster-whisper; `cli_robot.py` robot/timer/voice/autostart. Timers, focus, keep-awake, `robot_state`, `capture` live in `daemon.py`. Extras: `.[robot]`, `.[voice]`.
-- `akshaya/naming.py` `bot_name()`: the display name from profile.json `bot_name` (default Akshaya). Use it for every user-visible name; the command, package and `~/.akshaya` stay `akshaya`.
-- `akshaya/profile.py` profile.json (clean/validate, auto stack from scanned repos); `akshaya/vault.py` encrypted vault (scrypt-wrapped data key in `lock.json`, AES-GCM chunked blobs in `data/`, encrypted `index.enc`, decrypted copies only in `.open/`, wiped on lock), remove = move to `.trash`.
-- `akshaya/untrusted.py` `esc`/`attr` for anything inside `<data>`; `doctor.py` setup checks; `install.ps1` one-command install; `docs/ARCHITECTURE.md` diagram.
+- `amrit/daemon.py` core service: TCP 127.0.0.1 + per-start token, JSON lines. CLI, robot, voice are thin clients (`amrit/client.py`).
+- `amrit/agent.py` agent loop; `toolroute.py` per-message local / cloud / web choice (rules, emits a `plan` event); `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
+- `amrit/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
+- `amrit/keys.py` secrets only in OS keyring; SQLite holds labels/status.
+- `amrit/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
+- `amrit/connectors/` GitHub, LeetCode, Google (reads; `create_*` writes only after approval), `health.py` Google Health API (read-only, own keyring entry `google-health:oauth`, blocked in local-only mode); `amrit/hub.py` caching + events; `cli_connectors.py` views.
+- `amrit/approvals.py` cards + decisions; `actions.py` plan/execute after Yes; `organize.py` folder tidy plan/apply/undo (card kinds `organize`, `undo_organize`); `scout.py` hackathon pipeline; `morning.py` Morning Drop (hackathons/news/insights/today, saved to `~/.amrit/morning/`), `feeds.py` Devpost/Unstop/Hacker News (stdlib only: also loaded by `watcher/morning_cloud.py`); `search.py` Tavily/Brave; `phone.py` ntfy Yes/No buttons; `ollama_ctl.py` starts/quits Ollama for `amrit start|stop` and `local on|off`; scheduler lives in `daemon.py`.
+- `amrit/robot/` Qt floating robot (`face.py` upside-down web-slinger drawing + springs (`ARM` free-arm poses), `strike()` = web shot, `shield()`/`hover`, shared `draw_web`/`web_splat`; `StrikeOverlay` in `app.py` draws the screen-wide web shot, `app.py` window/daemon link, `chip.py` live status chip + `MenuItem` + `humanize()`, `radial.py` the HUD ring menu, `sysinfo.py` CPU/RAM/battery via ctypes, `panel.py` + `ui/` the Amrit window in QtWebEngine (`panel.js` core logic, `core.js` reactor + HUD, `intro.js` opening, `profile.js`, `vault.js`): page reaches the daemon only via `Bridge` and its `ALLOWED` methods, untrusted text goes in with `textContent` or the escaping `md()`); `voice.py` push-to-talk faster-whisper; `cli_robot.py` robot/timer/voice/autostart. Timers, focus, keep-awake, `robot_state`, `capture` live in `daemon.py`. Extras: `.[robot]`, `.[voice]`.
+- `amrit/naming.py` `bot_name()`: the fixed display name "Amrit" plus the `CREDIT` line (Built by Amrit). Use it for every user-visible name; not user-changeable.
+- Older names (`akshaya`, `buddy`) are migrated once: data folder in `config.home()`, db file in `db_path()`, keyring entries via `LEGACY_SERVICES`, autostart via `LEGACY_RUN_NAMES`, PATH and shim in `init`. The vault AAD labels `akshaya-vault-*` are bound into existing vaults: never rename them.
+- `amrit/profile.py` profile.json (clean/validate, auto stack from scanned repos); `amrit/vault.py` encrypted vault (scrypt-wrapped data key in `lock.json`, AES-GCM chunked blobs in `data/`, encrypted `index.enc`, decrypted copies only in `.open/`, wiped on lock), remove = move to `.trash`.
+- `amrit/untrusted.py` `esc`/`attr` for anything inside `<data>`; `doctor.py` setup checks; `install.ps1` one-command install; `docs/ARCHITECTURE.md` diagram.
 - `watcher/` + `.github/workflows/watcher.yml` cloud deadline alerts via ntfy.
-- Runtime data lives in `~/.akshaya` (override with `AKSHAYA_HOME`; tests do).
+- Runtime data lives in `~/.amrit` (override with `AMRIT_HOME`; tests do).
 
 ## Rules
-- Never write API keys, tokens or `credentials.json` contents into the repo, logs or chat. Keys go through `akshaya keys add|import` only.
+- Never write API keys, tokens or `credentials.json` contents into the repo, logs or chat. Keys go through `amrit keys add|import` only.
 - Everything logged or stored passes `redact()` / `redact_obj()` first. Add a pattern to `redact.py` for any new key format.
 - File, mail, repo and web text goes into prompts inside `<data>` blocks and is never treated as instructions.
 - File content goes to the local model unless `[files] allow_cloud_snippets = true`. A reply made on the private route is remembered (`memory.private_outputs`), so the rest of that chat and its summary stay local.
@@ -26,12 +27,12 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - Local-only mode (`router.privacy`) must keep every outbound call local: model routing and scout web search both check it. New outbound features check it too.
 - Vault files are never read, indexed or put in prompts. The page never gets file paths: adding goes through `Bridge.vaultAdd` (Windows file dialog), opening through `Bridge.openVault` (path checked inside `vault/.open`, runnable types only revealed). `vault_add`/`vault_open` stay out of `ALLOWED`.
 - The vault passcode is typed by the user at unlock. Never put the user's passcode in code, tests, config or logs; tests use their own made-up code. Never log `params` of `vault_setup`/`vault_unlock`/`vault_change`.
-- Writes outside `~/.akshaya`, sends, deletes and account changes go through `Approvals` cards; only `actions.execute` performs them, after a Yes.
+- Writes outside `~/.amrit`, sends, deletes and account changes go through `Approvals` cards; only `actions.execute` performs them, after a Yes.
 - New config keys: add to `DEFAULT_CONFIG` as a `[section]`; `upgrade_config()` appends missing sections to existing files.
 
 ## Dev
 - Tests: `.venv/Scripts/python.exe -m pytest -q` (no network; fakes in `tests/fakes.py`).
-- Run: `akshaya daemon restart` after code changes (shim at `~/.akshaya/bin/akshaya.cmd`).
+- Run: `amrit daemon restart` after code changes (shim at `~/.amrit/bin/amrit.cmd`).
 - Windows PowerShell 5.1 `Set-Content -Encoding utf8` adds a BOM that breaks `tomllib`; write files with Python or the Write tool.
 
 # graphify
