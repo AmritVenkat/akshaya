@@ -527,8 +527,9 @@ def keys_test(provider: str | None, label: str | None) -> int:
     return 1 if bad else 0
 
 
-def start_cmd(no_robot: bool) -> int:
-    """One command for everything: daemon, Ollama (if the local model is on), robot."""
+def start_cmd(no_robot: bool, qt: bool = False, tray: bool = False) -> int:
+    """One command for everything: daemon, Ollama (if the local model is on) and the app:
+    the Tauri app (tray + window) by default, the Qt robot with --qt or if it isn't built."""
     from amrit import ollama_ctl
 
     rc = daemon_start()
@@ -544,6 +545,15 @@ def start_cmd(no_robot: bool) -> int:
         console.print("Ollama: not started (local model is off; amrit local on)")
     if no_robot:
         return 0
+    if not qt:
+        from amrit import desktop_ctl
+
+        if desktop_ctl.launch(hidden=tray):
+            console.print(f"[green]{bot_name()} app:[/] " + ("in the tray (bottom right)" if tray
+                          else "window open; it stays in the tray when you close it"))
+            return 0
+        console.print("[yellow]Desktop app not built yet[/] (cd desktop; cargo build --release). "
+                      "Using the Qt robot.")
     from amrit.cli_robot import robot_cmd
 
     return robot_cmd(False, False)
@@ -552,10 +562,13 @@ def start_cmd(no_robot: bool) -> int:
 def stop_cmd() -> int:
     """Close the robot, stop the daemon and quit Ollama."""
     from amrit import ollama_ctl
+    from amrit import desktop_ctl
     from amrit.cli_robot import robot_stop
 
     if robot_stop():
         console.print("Robot closed.")
+    if desktop_ctl.stop():
+        console.print(f"{bot_name()} app closed.")
     rc = daemon_stop()
     console.print(f"Ollama: {ollama_ctl.stop()}")
     return rc
@@ -793,7 +806,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_robot(sub)
 
     st = sub.add_parser("start", help="start everything: daemon, robot, Ollama")
-    st.add_argument("--no-robot", action="store_true", help="don't show the robot")
+    st.add_argument("--no-robot", action="store_true", help="no app or robot, just the service")
+    st.add_argument("--qt", action="store_true", help="use the old Qt robot instead of the app")
+    st.add_argument("--tray", action="store_true", help="start the app in the tray, no window")
     sub.add_parser("stop", help="stop everything: robot, daemon, Ollama")
     lo = sub.add_parser("local", help="turn the local model (Ollama) on or off to save RAM")
     lo.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
@@ -866,7 +881,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "local":
         return local_cmd(args.action)
     if args.cmd == "start":
-        return start_cmd(args.no_robot)
+        return start_cmd(args.no_robot, args.qt, args.tray)
     if args.cmd == "stop":
         return stop_cmd()
     if args.cmd == "daemon":

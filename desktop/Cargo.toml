@@ -9,9 +9,10 @@ authors = ["Amrit"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 serde_json = "1"
 tokio = { version = "1", features = ["net", "io-util", "time", "macros"] }
 

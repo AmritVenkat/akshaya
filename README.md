@@ -22,6 +22,8 @@ amrit keys add groq      # paste a free key from console.groq.com (hidden input)
 amrit start             # daemon + robot + Ollama; `amrit stop` closes all three
 ```
 
+`amrit start` opens the desktop app (`desktop/`, build it once with `cargo build --release`). It lives in the tray: closing the window frees its memory, the tray icon reopens it. `--tray` starts without the window, `--qt` uses the old Qt robot.
+
 `amrit start` starts Ollama only while the local model is on (`amrit local on|off`):
 with it off, nothing local runs and Ollama uses no RAM.
 

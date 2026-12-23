@@ -146,7 +146,7 @@ def autostart_cmd(action: str) -> int:
         return 1
     import winreg
 
-    cmd = f'"{_pythonw()}" -m amrit robot'
+    cmd = f'"{_pythonw()}" -m amrit start --tray'
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
                         winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
         if action == "on":
@@ -156,7 +156,7 @@ def autostart_cmd(action: str) -> int:
                     winreg.DeleteValue(k, old)
                 except FileNotFoundError:
                     pass
-            console.print("[green]✔ Amrit starts when you sign in[/] (daemon + robot).")
+            console.print("[green]✔ Amrit starts when you sign in[/] (service + tray app).")
         elif action == "off":
             for name in (RUN_NAME, *LEGACY_RUN_NAMES):
                 try:

@@ -1,4 +1,6 @@
-//! Amrit desktop app (Tauri). M1: the Amrit window, running the same page as the Qt app.
+//! Amrit desktop app (Tauri). Lives in the tray; the Amrit window runs the same page as the
+//! Qt app and is destroyed when closed, so it uses no RAM until opened again.
+//! `--hidden` starts in the tray only (autostart). A second launch just opens the window.
 //! The page reaches the daemon only through `request`, which checks ALLOWED (same list as
 //! amrit/robot/panel.py). Vault files are picked and opened here, never by the page.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -10,7 +12,9 @@ use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -230,8 +234,39 @@ fn open_panel(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Amrit", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit the Amrit app", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut b = TrayIconBuilder::with_id("main")
+        .tooltip("Amrit: built by Amrit")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => {
+                let _ = open_panel(app);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                let _ = open_panel(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    b.build(app)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        // first: a second launch hands over to this one and just opens the window
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = open_panel(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Events::default())
@@ -242,9 +277,20 @@ fn main() {
             let h = app.handle().clone();
             tauri::async_runtime::spawn(watch_loop(h.clone()));
             tauri::async_runtime::spawn(state_loop(h.clone()));
-            open_panel(&h)?;
+            tray(&h)?;
+            if !std::env::args().any(|a| a == "--hidden") {
+                open_panel(&h)?;
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Amrit");
+        .build(tauri::generate_context!())
+        .expect("error while starting Amrit")
+        .run(|_app, ev| {
+            // closing the window keeps the app in the tray; only "Quit" (exit code set) ends it
+            if let RunEvent::ExitRequested { api, code, .. } = ev {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
