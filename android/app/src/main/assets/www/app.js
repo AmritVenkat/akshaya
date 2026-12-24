@@ -18,8 +18,8 @@ const button = (label, cls, onClick) => {
 };
 
 const ERRORS = {
-  unreachable: "Laptop not reachable — is Tailscale on and Amrit running?",
-  "local-only": "Local-only mode is on",
+  unreachable: "Laptop not reachable — is it awake, with Tailscale on?",
+  "local-only": "Local-only mode is on (turn it off on the laptop)",
   unpaired: "This phone is not paired any more.",
   banned: "Too many failed tries. The laptop blocks this phone for 10 minutes.",
   not_allowed: "The laptop does not allow that from a phone.",
@@ -30,16 +30,42 @@ const ERRORS = {
   bad_reply: "The laptop sent an answer the app could not read.",
   scanner: "The scanner is not available. Paste the link instead.",
   timeout: "The laptop took too long to answer.",
-  asleep: "Laptop is asleep. Wake it, then tap Retry.",
+  asleep: "Laptop is asleep. Wake it to reconnect.",
 };
 const explain = (code) => ERRORS[code] || `Something went wrong (${code}).`;
+
+// ---- offline cache ---------------------------------------------------------------------
+// The last successful answers, shown while the laptop is away. Storage may be missing or full:
+// every access is guarded and the app works without it.
+
+const CACHE = "amrit.cache.v1.";
+const SCREENS = ["state", "brief", "inbox", "recipes", "jobs", "deck"];
+const CHAT_KEEP = 40;
+let epoch = 0;   // bumped on unpair, so late answers are never cached
+
+function save(key, data, since = epoch) {
+  if (since !== epoch) return;
+  try { localStorage.setItem(CACHE + key, JSON.stringify({ at: Date.now(), data })); } catch { /* no storage */ }
+}
+function load(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(CACHE + key));
+    return v && typeof v.at === "number" && v.data != null ? v : null;
+  } catch { return null; }
+}
+function clearCache() {
+  epoch++;
+  for (const key of [...SCREENS, "chat"]) {
+    try { localStorage.removeItem(CACHE + key); } catch { /* no storage */ }
+  }
+}
 
 // ---- bridge ----------------------------------------------------------------------------
 
 const calls = new Map();   // callId -> {onMsg, done}
 let nextId = 1;
 
-function open(start, onMsg, timeoutMs) {
+function open(start, onMsg, timeoutMs, probe) {
   const id = String(nextId++);
   let timer = 0;
   const promise = new Promise((resolve) => {
@@ -55,7 +81,7 @@ function open(start, onMsg, timeoutMs) {
       calls.delete(id);
       N.cancel(id);
       c.done("timeout");
-      showError("timeout");
+      if (!probe) connect();   // one slow call is not proof the laptop is gone: ask it
     }, timeoutMs);
   }
   start(id);
@@ -88,10 +114,8 @@ window.amrit = {
     const c = calls.get(id);
     if (!c) return;
     calls.delete(id);
-    if (error !== "cancelled") {
-      if (error) showError(error);
-      else clearError();
-    }
+    if (!error) goUp();
+    else if (error === "unpaired" || DOWN.has(error)) goDown(error);
     c.done(error);
   },
   onPair(error) {
@@ -100,9 +124,13 @@ window.amrit = {
     if (error) { $("pairmsg").textContent = explain(error); return; }
     $("pairtext").value = "";
     $("pairmsg").textContent = "";
+    clearCache();   // nothing from an earlier laptop
     boot();
   },
   onKey(key) { deck.onKey(key); },
+  // MainActivity: the app is in front again, or Android has a network again.
+  onResume() { if (!$("app").hidden) { if (up) connect(); else retryNow(); } },
+  onNetwork() { if (!$("app").hidden && !up && !document.hidden) retryNow(); },
   back() {
     if (deck.exitMode()) return true;
     if ($("app").hidden || tab === "home") return false;
@@ -111,32 +139,106 @@ window.amrit = {
   },
 };
 
-// ---- state and banners -----------------------------------------------------------------
+// ---- connection ------------------------------------------------------------------------
 
-let tab = "home", online = null, privacy = false, pending = 0, night = false, worried = false;
+let tab = "home", privacy = false, pending = 0, night = false, worried = false;
 let timerInfo = null, chatting = false, methods = null, robot = null, deck = null;
+
+const DOWN = new Set(["unreachable", "local-only", "banned"]);
+const DELAYS = [3000, 6000, 12000, 24000, 60000];
+const HINT = "Needs the laptop — reconnecting…";
+// up: the last word from the laptop was good. downCode: why not (null while first connecting).
+let up = false, downCode = null, attempts = 0, retryTimer = 0, connecting = false, again = false;
 
 const has = (m) => !methods || methods.includes(m);
 
-function showError(code) {
-  if (code === "unreachable" || code === "timeout") online = false;
-  if (code === "local-only") { online = true; privacy = true; }
-  $("bannertext").textContent = explain(code);
-  const again = code === "unpaired";
-  if (again) deck.exitMode();   // the banner sits under the full-screen modes
-  $("bannerbtn").textContent = again ? "Pair again" : "Retry";
-  $("bannerbtn").onclick = again ? unpair : () => refresh(true);
-  $("banner").hidden = false;
-  paintState();
+function ago(ms) {
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 60 * 48) return `${Math.floor(min / 60)} h ago`;
+  return `${Math.floor(min / 1440)} days ago`;
 }
 
-function clearError() {
-  online = true;
-  $("banner").hidden = true;
+function paintBanner() {
+  $("banner").hidden = up;
+  if (up) return;
+  const at = Math.max(0, ...SCREENS.map((k) => load(k)?.at || 0));
+  const head = downCode ? "Offline" : "Connecting…";
+  $("bannerhead").textContent = at ? `${head} · showing data from ${ago(Date.now() - at)}` : head;
+  $("bannertext").textContent = downCode ? explain(downCode) : "";
+}
+
+// Everything marked .needs works only with the laptop. Nothing is queued for later.
+function gate() {
+  for (const b of document.querySelectorAll(".needs")) b.disabled = !up || !!b.dataset.busy;
+  $("sendbtn").disabled = !up || chatting;
+  for (const h of document.querySelectorAll(".offhint")) { h.textContent = HINT; h.hidden = up; }
+}
+
+function goUp() {
+  if (up) return;
+  const was = downCode;
+  up = true;
+  downCode = null;
+  attempts = 0;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  paintBanner();
+  gate();
+  paintState();
+  if (was) {
+    deck.toast("Connected");
+    if (!connecting) setTimeout(refreshAll);   // connect() does its own
+  }
+}
+
+function goDown(code) {
+  if (code === "unpaired") { forget(); return; }
+  if (code === "unreachable" && downCode === "asleep") code = "asleep";
+  if (code === "asleep" && !attempts) attempts = 1;   // give it time to fall asleep
+  if (code === "local-only") privacy = true;
+  up = false;
+  downCode = code;
+  stopWatch();
+  fillEmpty();
+  paintBanner();
+  gate();
+  paintState();
+  if (!connecting && !retryTimer) schedule();
+}
+
+function schedule() {
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  if (document.hidden || $("app").hidden) return;   // coming back retries at once
+  const wait = DELAYS[Math.min(attempts++, DELAYS.length - 1)];
+  retryTimer = setTimeout(() => { retryTimer = 0; connect(); }, wait);
+}
+
+// One attempt at a time: ask what the laptop offers, then reload every screen.
+async function connect() {
+  if (connecting) { again = true; return; }
+  connecting = true;
+  again = false;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  const since = epoch;
+  const error = await loadMethods();
+  connecting = false;
+  if (since !== epoch) return;
+  if (!error) { goUp(); refreshAll(); return; }
+  goDown(error);
+  if (again) connect();   // the network or the app came back while this one was waiting
+}
+
+function retryNow() {
+  attempts = 0;
+  connect();
 }
 
 function mood() {
-  if (online === false) return "asleep";
+  if (!up && downCode) return "asleep";
   if (chatting) return "thinking";
   if (pending > 0) return "needs_you";
   if (worried) return "worried";
@@ -145,14 +247,14 @@ function mood() {
 
 let happyUntil = 0;
 function paintState() {
-  const pills = [el("span", "pill " + (online ? "on" : "off"), online === null ? "connecting…" : online ? "online" : "offline")];
+  const pills = [el("span", "pill " + (up ? "on" : "off"), up ? "online" : downCode ? "offline" : "connecting…")];
   if (privacy) pills.push(el("span", "pill gold", "local-only"));
   pills.push(el("span", "pill" + (pending ? " gold" : ""), `${pending} card${pending === 1 ? "" : "s"} waiting`));
   if (timerInfo) pills.push(el("span", "pill on", `${timerInfo.label || "Timer"} ${Math.ceil((timerInfo.remaining_s || 0) / 60)} min`));
   $("pills").replaceChildren(...pills);
   $("badge").hidden = !pending;
   $("badge").textContent = pending > 99 ? "99" : String(pending);
-  if (robot) robot.set(Date.now() < happyUntil ? "happy" : mood(), { offline: online === false, privacy, badge: 0 });
+  if (robot) robot.set(Date.now() < happyUntil ? "happy" : mood(), { offline: !up && !!downCode, privacy, badge: 0 });
 }
 
 function happy() {
@@ -163,16 +265,28 @@ function happy() {
 
 // ---- home ------------------------------------------------------------------------------
 
+function applyState(s, at) {
+  pending = s.pending || 0;
+  privacy = !!s.privacy;
+  night = !!s.night;
+  worried = !!s.worried;
+  timerInfo = s.timer || null;
+  if (timerInfo && at) {   // a saved timer has run on since
+    const left = (timerInfo.remaining_s || 0) - (Date.now() - at) / 1000;
+    timerInfo = left > 0 ? { ...timerInfo, remaining_s: left } : null;
+  }
+  paintState();
+}
+
 async function loadState() {
+  if (!up) return;
+  const since = epoch;
   try {
     const s = await ask("robot_state", {}, 20000);
-    pending = s.pending || 0;
-    privacy = !!s.privacy;
-    night = !!s.night;
-    worried = !!s.worried;
-    timerInfo = s.timer || null;
-  } catch (e) { /* the banner already says why */ }
-  paintState();
+    if (since !== epoch) return;
+    save("state", s, since);
+    applyState(s);
+  } catch (e) { paintState(); /* the banner already says why */ }
 }
 
 function briefPart(title, part, lines) {
@@ -191,23 +305,29 @@ function briefPart(title, part, lines) {
 const when = (s) => (s && s.length > 10 ? s.slice(11, 16) : "all day");
 let briefBusy = false;
 
+function renderBrief(b) {
+  const parts = [
+    briefPart("Calendar", b.calendar, (d) => d.map((e) => `${when(e.start)}  ${e.summary}`)),
+    briefPart("Tasks", b.tasks, (d) => d.map((t) => t.title + (t.due ? ` (due ${t.due.slice(0, 10)})` : ""))),
+    briefPart("Important mail", b.mail, (d) => d.map((m) => `${m.from.split("<")[0].trim()}: ${m.subject}`)),
+    briefPart("LeetCode", b.leetcode, (d) => [`Streak ${d.streak} days, ${d.submitted_today} submitted today`]),
+  ].filter(Boolean);
+  $("brief").className = "";
+  $("brief").replaceChildren(...parts);
+}
+
 async function loadBrief(force) {
-  if (briefBusy || !has("brief")) return;
+  if (!up || briefBusy || !has("brief")) return;
   briefBusy = true;
-  const box = $("brief");
+  const since = epoch;
   try {
     const b = (await ask("brief", force ? { force: true } : {}, 90000)).data || {};
-    const parts = [
-      briefPart("Calendar", b.calendar, (d) => d.map((e) => `${when(e.start)}  ${e.summary}`)),
-      briefPart("Tasks", b.tasks, (d) => d.map((t) => t.title + (t.due ? ` (due ${t.due.slice(0, 10)})` : ""))),
-      briefPart("Important mail", b.mail, (d) => d.map((m) => `${m.from.split("<")[0].trim()}: ${m.subject}`)),
-      briefPart("LeetCode", b.leetcode, (d) => [`Streak ${d.streak} days, ${d.submitted_today} submitted today`]),
-    ].filter(Boolean);
-    box.className = "";
-    box.replaceChildren(...parts);
+    if (since === epoch) {
+      save("brief", b, since);
+      renderBrief(b);
+    }
   } catch (e) {
-    box.className = "muted";
-    box.textContent = e.message;
+    if (since === epoch && !load("brief")) note("brief", up ? e.message : NOTHING);
   }
   briefBusy = false;
 }
@@ -215,7 +335,7 @@ async function loadBrief(force) {
 // Live events: the robot reacts and the card count stays current.
 let watching = null;
 function startWatch() {
-  if (watching || !has("watch") || document.hidden) return;
+  if (!up || watching || !has("watch") || document.hidden) return;
   watching = stream("watch", { human: true, backlog: 0 }, (m) => {
     if (m.type !== "event") return;
     const ev = m.event || {};
@@ -225,7 +345,7 @@ function startWatch() {
     }
     if (ev.type === "approval_requested" || ev.type === "approval_answer") {
       loadState();
-      if (tab === "inbox") loadInbox();
+      loadInbox();
     }
   });
   const mine = watching;
@@ -289,7 +409,7 @@ async function answer(method, params) {
 
 function setChatting(on) {
   chatting = on;
-  $("sendbtn").disabled = on;
+  $("sendbtn").disabled = on || !up;
   paintState();
 }
 
@@ -299,7 +419,27 @@ async function sendChat(text) {
   const reply = await answer("chat", { messages: fitting(history) });
   if (reply === null) {
     if (history.length && history[history.length - 1].role === "user") history.pop();
-  } else history.push({ role: "assistant", content: reply });
+  } else {
+    history.push({ role: "assistant", content: reply });
+    saveChat();
+  }
+}
+
+// Role and text only, the newest messages of this conversation.
+function saveChat() {
+  save("chat", history.slice(-CHAT_KEEP).map((m) => ({ role: m.role, text: m.content })));
+}
+
+function restoreChat() {
+  const saved = load("chat")?.data;
+  history = (Array.isArray(saved) ? saved : [])
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string")
+    .map((m) => ({ role: m.role, content: m.text }));
+  $("log").replaceChildren();
+  for (const m of history) {
+    const b = bubble(m.role === "user" ? "user" : "bot", m.role === "user" ? m.content : "");
+    if (m.role !== "user") b.innerHTML = window.md(m.content);
+  }
 }
 
 function newChat() {
@@ -307,7 +447,8 @@ function newChat() {
   history = [];
   if (current) { const c = current; current = null; c.cancel(); setChatting(false); }
   $("log").replaceChildren();
-  if (old.length > 1 && has("chat_end")) ask("chat_end", { messages: fitting(old) }, 120000).catch(() => {});
+  save("chat", []);
+  if (up && old.length > 1 && has("chat_end")) ask("chat_end", { messages: fitting(old) }, 120000).catch(() => {});
 }
 
 // ---- inbox -----------------------------------------------------------------------------
@@ -333,7 +474,8 @@ function cardView(card) {
   }
   const actions = el("div", "actions");
   const decide = async (yes) => {
-    for (const b of actions.children) b.disabled = true;
+    if (!up) return;
+    for (const b of actions.children) { b.dataset.busy = "1"; b.disabled = true; }
     try {
       const r = await ask("decide", { id: card.id, yes }, 120000);
       $("decided").textContent = `${card.title}: ${r.status || (yes ? "done" : "rejected")}. ${r.result || ""}`;
@@ -341,28 +483,40 @@ function cardView(card) {
     } catch (e) {
       $("decided").textContent = e.message;
     }
+    for (const b of actions.children) delete b.dataset.busy;
+    gate();   // if the reload below cannot happen, the card stays, usable once reconnected
     await loadInbox();
     loadState();
   };
-  actions.append(button("Yes", "primary", () => decide(true)), button("No", "", () => decide(false)));
+  actions.append(button("Yes", "primary needs", () => decide(true)), button("No", "needs", () => decide(false)));
   box.append(actions);
   return box;
 }
 
+function renderInbox(cards) {
+  pending = cards.length;
+  $("cards").replaceChildren(...(cards.length ? cards.map(cardView) : [el("p", "muted center-text", "No cards waiting. All clear.")]));
+  gate();
+  paintState();
+}
+
 async function loadInbox() {
+  if (!up) return;
+  const since = epoch;
   try {
     const cards = (await ask("inbox", {}, 30000)).cards || [];
-    pending = cards.length;
-    $("cards").replaceChildren(...(cards.length ? cards.map(cardView) : [el("p", "muted center-text", "No cards waiting. All clear.")]));
+    if (since !== epoch) return;
+    save("inbox", cards, since);
+    renderInbox(cards);
   } catch (e) {
-    $("cards").replaceChildren(el("p", "muted", e.message));
+    if (since === epoch && !load("inbox")) note("cards", up ? e.message : NOTHING);
   }
-  paintState();
 }
 
 // ---- recipes and jobs ------------------------------------------------------------------
 
 function runInChat(label, method, params) {
+  if (!up) return;
   if (chatting) { $("savedmsg").textContent = "Wait for the current answer to finish."; return; }
   show("chat");
   bubble("user", label);
@@ -379,38 +533,92 @@ function savedCard(title, lines, buttons) {
   return box;
 }
 
-async function loadList(method, key, target, view, empty) {
-  if (!has(method)) { $(target).replaceChildren(el("p", "muted", "Not available from the phone.")); return; }
+const LISTS = {
+  recipes: {
+    method: "recipe_list", field: "recipes", empty: "No saved recipes yet.",
+    view: (r) => savedCard(r.title || r.name, [r.prompt || ""], [
+      button("Run now", "primary needs", () => runInChat(`Run recipe “${r.title || r.name}”`, "recipe_run", { name: r.name })),
+    ]),
+  },
+  jobs: {
+    method: "job_list", field: "jobs", empty: "No recurring jobs.",
+    view: (j) => {
+      const next = j.paused ? "paused" : j.next_run ? "next " + new Date(j.next_run * 1000).toLocaleString() : "not scheduled";
+      return savedCard(j.title, [j.describe || "", next], [
+        button("Run now", "primary needs", () => runInChat(`Run job “${j.title}”`, "job_run", { id: j.id })),
+        button(j.paused ? "Resume" : "Pause", "needs", async (e) => {
+          const b = e.target;
+          if (!up) return;
+          b.dataset.busy = "1";
+          b.disabled = true;
+          try {
+            await ask(j.paused ? "job_resume" : "job_pause", { id: j.id }, 30000);
+            loadSaved();
+          } catch (err) {
+            $("savedmsg").textContent = err.message;
+            delete b.dataset.busy;
+            gate();
+          }
+        }),
+      ]);
+    },
+  },
+};
+
+function renderList(target, items) {
+  const { view, empty } = LISTS[target];
+  $(target).replaceChildren(...(items.length ? items.map(view) : [el("p", "muted", empty)]));
+  gate();
+}
+
+async function loadList(target) {
+  const { method, field } = LISTS[target];
+  if (!has(method)) { note(target, "Not available from the phone."); return; }
+  if (!up) return;
+  const since = epoch;
   try {
-    const items = (await ask(method, {}, 30000))[key] || [];
-    $(target).replaceChildren(...(items.length ? items.map(view) : [el("p", "muted", empty)]));
+    const items = (await ask(method, {}, 30000))[field] || [];
+    if (since !== epoch) return;
+    save(target, items, since);
+    renderList(target, items);
   } catch (e) {
-    $(target).replaceChildren(el("p", "muted", e.message));
+    if (since === epoch && !load(target)) note(target, up ? e.message : NOTHING);
   }
 }
 
 function loadSaved() {
   $("savedmsg").textContent = "";
-  loadList("recipe_list", "recipes", "recipes", (r) =>
-    savedCard(r.title || r.name, [r.prompt || ""], [
-      button("Run now", "primary", () => runInChat(`Run recipe “${r.title || r.name}”`, "recipe_run", { name: r.name })),
-    ]), "No saved recipes yet.");
-  loadList("job_list", "jobs", "jobs", (j) => {
-    const next = j.paused ? "paused" : j.next_run ? "next " + new Date(j.next_run * 1000).toLocaleString() : "not scheduled";
-    return savedCard(j.title, [j.describe || "", next], [
-      button("Run now", "primary", () => runInChat(`Run job “${j.title}”`, "job_run", { id: j.id })),
-      button(j.paused ? "Resume" : "Pause", "", async (e) => {
-        e.target.disabled = true;
-        try {
-          await ask(j.paused ? "job_resume" : "job_pause", { id: j.id }, 30000);
-          loadSaved();
-        } catch (err) {
-          $("savedmsg").textContent = err.message;
-          e.target.disabled = false;
-        }
-      }),
-    ]);
-  }, "No recurring jobs.");
+  loadList("recipes");
+  loadList("jobs");
+}
+
+// ---- saved screens ---------------------------------------------------------------------
+
+const NOTHING = "Nothing saved yet. It loads when the laptop is reachable.";
+const note = (target, text) => {
+  $(target).className = target === "brief" ? "muted" : "";
+  $(target).replaceChildren(el("p", "muted", text));
+};
+
+function renderCache() {
+  const state = load("state"), brief = load("brief"), inbox = load("inbox");
+  // A damaged entry must not stop the app from starting.
+  const safely = (fn) => { try { fn(); } catch { /* skip it */ } };
+  if (state) safely(() => applyState(state.data, state.at));
+  if (brief) safely(() => renderBrief(brief.data));
+  if (inbox) safely(() => renderInbox(inbox.data));
+  for (const target of Object.keys(LISTS)) {
+    const list = load(target);
+    if (list) safely(() => renderList(target, list.data));
+  }
+  restoreChat();
+}
+
+// Screens that have never had data say so instead of waiting forever.
+function fillEmpty() {
+  for (const [key, target] of [["brief", "brief"], ["inbox", "cards"], ["recipes", "recipes"], ["jobs", "jobs"]]) {
+    if (!load(key)) note(target, NOTHING);
+  }
 }
 
 // ---- navigation and start --------------------------------------------------------------
@@ -434,14 +642,28 @@ async function loadMethods() {
   return c.promise;
 }
 
-async function refresh(force) {
-  if (await loadMethods()) return;   // the banner already says why
+// Every screen, after connecting.
+function refreshAll(force) {
+  if (!up) return;
   startWatch();
-  await loadState();
-  if (tab === "inbox") loadInbox();
-  if (tab === "saved") loadSaved();
+  loadState();
+  loadInbox();
+  loadSaved();
+  deck.refresh();
   if (tab === "deck") deck.show();
-  loadBrief(force);
+  loadBrief(force === true);
+}
+
+function resetScreens() {
+  history = [];
+  $("log").replaceChildren();
+  note("brief", "Loading…");
+  for (const t of ["cards", "recipes", "jobs"]) $(t).replaceChildren();
+  $("decided").textContent = $("savedmsg").textContent = "";
+  pending = 0;
+  privacy = night = worried = false;
+  timerInfo = methods = null;
+  deck.reset();
 }
 
 function boot() {
@@ -449,36 +671,48 @@ function boot() {
   $("pair").hidden = s.paired;
   $("app").hidden = !s.paired;
   $("banner").hidden = true;
-  if (!s.paired) return;
+  up = false;
+  downCode = null;
+  attempts = 0;
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  if (!s.paired) { clearCache(); return; }
   $("s-name").textContent = s.laptopName;
   $("s-host").textContent = s.host;
   $("s-version").textContent = s.version;
-  online = null;
-  methods = null;
+  resetScreens();
   show("home");
-  refresh(false);
+  renderCache();
+  paintBanner();
+  gate();
+  paintState();
+  connect();
 }
 
 function unpair() {
   deck.exitMode();
   stopWatch();
+  if (current) { const c = current; current = null; c.cancel(); setChatting(false); }
+  clearCache();
   N.unpair();
-  history = [];
-  newChat();
   robot.stop();
-  $("banner").hidden = true;
-  $("brief").textContent = "Loading…";
-  $("cards").replaceChildren();
-  $("recipes").replaceChildren();
-  $("jobs").replaceChildren();
-  pending = 0;
+  resetScreens();
   boot();
+}
+
+// The laptop no longer knows this phone.
+function forget() {
+  if ($("app").hidden) return;
+  unpair();
+  $("pairmsg").textContent = explain("unpaired");
 }
 
 robot = window.AmritRobot($("robot"));
 deck = window.AmritDeck({
-  N, $, el, button, ask, has, explain,
-  asleep() { stopWatch(); showError("asleep"); online = false; paintState(); },
+  N, $, el, button, ask, has, explain, load, save, gate,
+  up: () => up,
+  since: () => epoch,
+  asleep() { goDown("asleep"); },
 });
 $("gear").onclick = () => show("settings");
 
@@ -493,9 +727,10 @@ $("pairgo").onclick = () => {
   if (text) startPair(() => N.pairFromText(text));
 };
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => show(b.dataset.tab);
-$("refresh").onclick = () => refresh(true);
-$("inboxrefresh").onclick = () => { $("decided").textContent = ""; loadInbox(); };
-$("savedrefresh").onclick = loadSaved;
+$("bannerbtn").onclick = retryNow;
+$("refresh").onclick = () => { if (up) refreshAll(true); else retryNow(); };
+$("inboxrefresh").onclick = () => { $("decided").textContent = ""; if (up) loadInbox(); else retryNow(); };
+$("savedrefresh").onclick = () => { if (up) loadSaved(); else retryNow(); };
 $("newchat").onclick = newChat;
 $("unpair").onclick = () => { if (confirm("Unpair this phone from your laptop?")) unpair(); };
 
@@ -507,7 +742,7 @@ msg.addEventListener("input", () => {
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = msg.value.trim();
-  if (!text || chatting) return;
+  if (!text || chatting || !up) return;
   msg.value = "";
   msg.style.height = "auto";
   sendChat(text);
@@ -515,13 +750,15 @@ $("composer").addEventListener("submit", (e) => {
 
 document.addEventListener("visibilitychange", () => {
   if ($("app").hidden) return;
-  if (document.hidden) { stopWatch(); robot.stop(); deck.pause(); }
+  if (document.hidden) { stopWatch(); robot.stop(); deck.pause(); clearTimeout(retryTimer); retryTimer = 0; }
   else {
     deck.resume();
     if (tab === "home") robot.start();
-    refresh(false);
+    paintBanner();
+    if (up) connect(); else retryNow();
   }
 });
+setInterval(() => { if (!$("app").hidden) paintBanner(); }, 20000);   // keeps "N min ago" current
 setInterval(() => { if (!document.hidden && !$("app").hidden && tab === "home") loadState(); }, 30000);
 
 boot();

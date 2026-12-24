@@ -170,6 +170,10 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
 
     fun key(name: String) = js("onKey(${quote(name)})")
 
+    fun resumed() = js("onResume()")
+
+    fun networkAvailable() = js("onNetwork()")
+
     // ---- calls -------------------------------------------------------------------------
 
     @JavascriptInterface

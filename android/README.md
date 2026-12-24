@@ -63,6 +63,16 @@ full-screen modes, left with **Exit** or Back:
 - **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Turn it on
   at the laptop first: `amrit deck screen on`.
 
+## Offline (1.2)
+
+The app keeps the last answer of each screen (Home, today's brief, cards, recipes, jobs, the
+side display) and the last 40 chat messages in the WebView's local storage, under
+`amrit.cache.v1.*`. When the laptop cannot be reached it shows them under an "Offline" banner and
+retries after 3, 6, 12 and 24 seconds, then every minute, and at once when the app comes back or
+Android has a network again. Anything that needs the laptop is disabled meanwhile. Nothing is
+queued, so an approval is never sent later. Unpairing erases the cache. It is not encrypted by
+the app (it sits in the app's private storage, and app backup is off).
+
 ## Notes
 
 - All network traffic is Kotlin (`AmritBridge`). It only connects to literal IPv4 addresses in

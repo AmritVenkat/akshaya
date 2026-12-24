@@ -20,7 +20,10 @@
   </section>
 
   <div id="app" hidden>
-    <div id="banner" role="alert" hidden><span id="bannertext"></span><button id="bannerbtn"></button></div>
+    <div id="banner" role="status" hidden>
+      <div><div id="bannerhead"></div><div id="bannertext"></div></div>
+      <button id="bannerbtn" class="small">Retry</button>
+    </div>
     <main>
       <section id="home" class="screen">
         <header class="row end"><button id="gear" class="small" aria-label="Settings">&#9881;&#xFE0E; Settings</button></header>
@@ -35,6 +38,7 @@
       <section id="chat" class="screen" hidden>
         <header class="row"><h2>Chat</h2><button id="newchat" class="small">New chat</button></header>
         <div id="log" aria-live="polite"></div>
+        <p class="offhint warn" hidden></p>
         <form id="composer">
           <textarea id="msg" rows="1" placeholder="Ask Amrit…"></textarea>
           <button id="sendbtn" class="primary" type="submit">Send</button>
@@ -44,6 +48,7 @@
       <section id="deck" class="screen" hidden>
         <h2>Control deck</h2>
         <p id="deckoff" class="warn" hidden>Update Amrit on the laptop to use the deck.</p>
+        <p class="offhint warn" hidden></p>
         <div id="modes"></div>
         <div id="deckgrid"></div>
       </section>
@@ -51,12 +56,14 @@
       <section id="inbox" class="screen" hidden>
         <header class="row"><h2>Inbox</h2><button id="inboxrefresh" class="small">Refresh</button></header>
         <p id="decided" class="muted" role="status"></p>
+        <p class="offhint warn" hidden></p>
         <div id="cards"></div>
       </section>
 
       <section id="saved" class="screen" hidden>
         <header class="row"><h2>Recipes</h2><button id="savedrefresh" class="small">Refresh</button></header>
         <p id="savedmsg" class="muted" role="status"></p>
+        <p class="offhint warn" hidden></p>
         <div id="recipes"></div>
         <h2>Jobs</h2>
         <div id="jobs"></div>
@@ -90,6 +97,7 @@
       <button id="slideend" class="small">End show</button>
       <button class="small" data-exit>Exit</button>
     </header>
+    <p class="offhint warn center-text" hidden></p>
     <div id="halves">
       <button id="slideprev"><b>&#8249;</b>Prev</button>
       <button id="slidenext" class="primary"><b>&#8250;</b>Next</button>

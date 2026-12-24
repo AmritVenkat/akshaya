@@ -1,7 +1,7 @@
 // Control deck: action buttons plus the Slides, Side display and Screen modes.
 // Laptop text goes in with textContent only.
 "use strict";
-window.AmritDeck = ({ N, $, el, button, ask, has, explain, asleep }) => {
+window.AmritDeck = ({ N, $, el, button, ask, has, explain, load, save, gate, up, since, asleep }) => {
 const ICONS = {   // static markup, never laptop data
   play_pause: '<path d="M4 5l9 7-9 7zM17 5v14M21 5v14"/>',
   prev_track: '<path d="M19 5l-10 7 10 7zM5 5v14"/>',
@@ -41,6 +41,7 @@ function toast(text, bad) {
 
 const lastPress = {};
 async function act(action, params = {}) {
+  if (!up()) { toast("Needs the laptop — reconnecting…", true); return; }
   const now = performance.now();
   if (now - (lastPress[action] || -1e9) < MIN_GAP_MS) return;
   lastPress[action] = now;
@@ -70,7 +71,7 @@ function release() {
 }
 function holdKey() {
   const b = key("sleep", "Hold to sleep", null);
-  b.classList.add("hold");
+  b.classList.add("hold", "needs");
   b.insertAdjacentHTML("beforeend", '<svg class="fill" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"/></svg>');
   const press = () => {
     if (held) return;
@@ -137,6 +138,7 @@ function resume() {
   if (mode === "side") {
     tick();
     ticker = setInterval(tick, 500);
+    showSaved();
     pollState(run);
   } else if (mode === "screenview") pollFrame(run);
 }
@@ -219,12 +221,14 @@ function paintMeters(s) {
   });
 }
 
-function paintState(s) {
+// live: fresh from the laptop. A saved one is older: it must not move the phone's clock.
+function paintState(s, at = Date.now(), live = true) {
   state = s;
-  stateAt = Date.now();
+  stateAt = at;
   const [h, m] = String(s.time).split(":").map(Number);
-  if (Number.isFinite(h) && Number.isFinite(m)) clockOffset = h * 60 + m - minutesNow();
-  $("date").textContent = s.date || "";
+  if (live && Number.isFinite(h) && Number.isFinite(m)) clockOffset = h * 60 + m - minutesNow();
+  const sameDay = new Date(at).toDateString() === new Date().toDateString();
+  $("date").textContent = live || sameDay ? s.date || "" : "";
   $("waiting").textContent = `${s.pending || 0} card${s.pending === 1 ? "" : "s"} waiting`;
   $("waiting").className = s.pending ? "some" : "";
   $("sideprivacy").hidden = !s.privacy;
@@ -233,10 +237,36 @@ function paintState(s) {
   tick();
 }
 
+function showSaved() {
+  const c = state ? null : load("deck");
+  if (!c) return;
+  try { paintState(c.data, c.at, false); } catch { state = null; }
+}
+
+async function getState() {
+  const at = since();
+  const s = await ask("deck_state", {}, 10000);
+  if (at === since()) save("deck", s, at);
+  return s;
+}
+
+// Keeps a copy for the side display, so it has something to show when the laptop is away.
+async function refresh() {
+  if (!has("deck_state") || mode === "side") return;
+  try { await getState(); } catch { /* the banner says why */ }
+}
+
+function reset() {
+  state = bars = null;
+  $("meters").replaceChildren();
+  for (const id of ["date", "waiting", "eventtitle", "eventwhen", "activity", "timerleft", "timerlabel", "sidestate"]) $(id).textContent = "";
+  $("sideprivacy").hidden = true;
+}
+
 async function pollState(mine) {
   let wait = STATE_MS;
   try {
-    const s = await ask("deck_state", {}, 10000);
+    const s = await getState();
     if (mine !== run) return;
     paintState(s);
     $("sidestate").textContent = "";
@@ -345,12 +375,15 @@ window.addEventListener("resize", () => { if (mode === "screenview") applyZoom()
 
 // ---- wiring ----------------------------------------------------------------------------
 
+const needs = (b) => { b.classList.add("needs"); return b; };
 $("modes").append(
-  key("slides", "Slides", () => enterMode("slides")),
-  key("side", "Side display", () => enterMode("side")),
-  key("screen", "Screen", () => enterMode("screenview")),
+  needs(key("slides", "Slides", () => enterMode("slides"))),
+  key("side", "Side display", () => enterMode("side")),   // only shows things: works offline
+  needs(key("screen", "Screen", () => enterMode("screenview"))),
 );
-$("deckgrid").append(...ACTIONS.map(([action, label]) => key(action, label, () => act(action))), holdKey());
+$("deckgrid").append(...ACTIONS.map(([action, label]) => needs(key(action, label, () => act(action)))), holdKey());
+for (const id of ["slideprev", "slidenext", "slidestart", "slideend"]) needs($(id));
+gate();
 $("slideprev").onclick = () => act("slide_prev");
 $("slidenext").onclick = () => act("slide_next");
 $("slidestart").onclick = () => act("slide_start");
@@ -359,5 +392,5 @@ $("rotate").onclick = () => { setLandscape(!landscape); showTools(); };
 $("side").addEventListener("click", showTools);
 for (const b of document.querySelectorAll("[data-exit]")) b.addEventListener("click", (e) => { e.stopPropagation(); exitMode(); });
 
-return { show, exitMode, pause, resume, onKey };
+return { show, exitMode, pause, resume, onKey, refresh, reset, toast };
 };

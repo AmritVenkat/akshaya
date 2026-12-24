@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
@@ -24,6 +26,11 @@ import java.io.ByteArrayInputStream
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var bridge: AmritBridge
+
+    /** Lets the page reconnect as soon as Android has a network again (or Tailscale returns). */
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = bridge.networkAvailable()
+    }
 
     /** Set by the page while Slides mode is open. */
     @Volatile var captureVolume = false
@@ -50,6 +57,7 @@ class MainActivity : AppCompatActivity() {
 
         web.settings.apply {
             javaScriptEnabled = true
+            domStorageEnabled = true    // the page keeps its offline cache in localStorage
             allowFileAccess = false
             allowContentAccess = false
             @Suppress("DEPRECATION")
@@ -125,9 +133,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        bridge.resumed()
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
     }
 
     override fun onPause() {
+        getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         web.onPause()
         super.onPause()
     }
