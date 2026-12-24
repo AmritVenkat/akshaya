@@ -168,6 +168,11 @@ enabled = true
 # A slot missed while the laptop was off or asleep still runs if it is at most this old
 catch_up_hours = 2
 
+[remote]
+# The Android app's link, over Tailscale only (amrit phone app). Off in local-only mode.
+enabled = true
+port = 8765
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -280,6 +285,8 @@ class Config:
     recipes_min_tools: int = 2
     jobs_enabled: bool = True
     jobs_catch_up_hours: float = 2
+    remote_enabled: bool = True
+    remote_port: int = 8765
     raw: dict = field(default_factory=dict)
 
 
@@ -406,6 +413,8 @@ def load() -> Config:
         recipes_min_tools=int(raw.get("recipes", {}).get("min_tools", 2)),
         jobs_enabled=bool(raw.get("jobs", {}).get("enabled", True)),
         jobs_catch_up_hours=float(raw.get("jobs", {}).get("catch_up_hours", 2)),
+        remote_enabled=bool(raw.get("remote", {}).get("enabled", True)),
+        remote_port=int(raw.get("remote", {}).get("port", 8765)),
         ollama_url=m.get("ollama_url", Config.ollama_url),
         local_model=m.get("local", Config.local_model),
         verbosity=lg.get("verbosity", Config.verbosity),

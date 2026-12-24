@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext is permitted in the base config on purpose. The app talks plain HTTP to the
+  laptop's Tailscale address (WireGuard already encrypts it), and Android can only allow
+  cleartext by domain name, not by an IP range. The real restriction is in code: LaptopHost
+  (AmritBridge) refuses, before connecting, any host that is not a literal IPv4 inside
+  100.64.0.0/10, never follows redirects and never uses a proxy. The WebView cannot use this:
+  it is only served bundled files and every other request is blocked (MainActivity).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

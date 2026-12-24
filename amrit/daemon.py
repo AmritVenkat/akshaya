@@ -31,6 +31,7 @@ from amrit.keys import KeyStore
 from amrit.memory import KINDS, Memory
 from amrit.projects import find_repos, project_detail, scan_repo
 from amrit.redact import redact
+from amrit.remote import RemoteLink
 from amrit.vault import Vault
 from amrit.router import Router
 
@@ -87,6 +88,7 @@ class Daemon:
         self._stop = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._agent_gate = agent_bridge.PushGate()
+        self.remote = RemoteLink(self, _owner_only)     # the phone app's link
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
@@ -114,6 +116,8 @@ class Daemon:
             self._spawn(self._phone_loop())
         if self.setup_telegram():
             self._spawn(self._telegram_loop())
+        if self.cfg.remote_enabled:
+            self._spawn(self.remote.run())
         return port
 
     async def serve_forever(self) -> None:
@@ -130,6 +134,7 @@ class Daemon:
                 pass
         for t in list(self._tasks):
             t.cancel()
+        await self.remote.close()
         if self.telegram:
             await self.telegram.bot.close()
         self.log.emit("system", "daemon stopped")
@@ -373,7 +378,7 @@ class Daemon:
         if dry_run:
             return {"card": card, "plan": actions.plan(card), "dry_run": True}
         card = self.approvals.decide(card_id, yes, by)
-        run = self.log.new_run(by if by in ("you", "robot", "voice") else "system",
+        run = self.log.new_run(by if by in ("you", "robot", "voice", "app") else "system",
                                f"card #{card_id} {'yes' if yes else 'no'}")
 
         async def emit(type: str, summary: str, **kw) -> None:
@@ -489,6 +494,27 @@ class Daemon:
         await send({"type": "phone", "paired": telegram.load_state().get("chat_id") is not None,
                     "running": self.telegram is not None, "privacy": self.router.privacy})
 
+    # ---- phone app (remote.py); CLI only, never in REMOTE_ALLOWED or the panel ----
+
+    async def _m_app_pair_code(self, params, send, reader) -> None:
+        await self.remote.refresh()   # Tailscale may have come up since the last check
+        try:
+            code = self.remote.new_code()
+        except ValueError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "app_code", **code})
+
+    async def _m_app_devices(self, params, send, reader) -> None:
+        await send({"type": "app_devices", "devices": self.remote.devices.public()})
+
+    async def _m_app_revoke(self, params, send, reader) -> None:
+        device_id = str(params.get("id", ""))[:12]
+        if not self.remote.revoke(device_id):
+            await send({"type": "error", "message": f"no device {device_id!r} (amrit phone devices)"})
+            return
+        await send({"type": "ok"})
+
     # ---- timers, focus, keep-awake ------------------------------------
 
     @property
@@ -510,7 +536,8 @@ class Daemon:
                       "focus": focus, "started": now, "ends": now + minutes * 60, "by": by}
         self._timer_task = asyncio.create_task(self._timer_run())
         self.log.emit("system", f"{'focus' if focus else 'timer'} started: {self.timer['label']} "
-                      f"({minutes:g}m)", trigger=by if by in ("you", "robot", "voice", "phone") else "you")
+                      f"({minutes:g}m)", trigger=by if by in ("you", "robot", "voice", "phone", "app")
+                      else "you")
         return self.timer_state()
 
     def _end_timer(self, completed: bool) -> None:
@@ -717,6 +744,7 @@ class Daemon:
                      "bot running, not paired (amrit phone pair)" if self.telegram else
                      "not set up (amrit keys add telegram main)")
                      + "; ntfy pushes " + ("on" if self.cfg.ntfy_topic else "off"))
+        lines.append(self.remote.state_line())
         try:
             from amrit.connectors import google as gg, health as hl
             google, health = gg.is_connected(), hl.is_connected()
@@ -1347,11 +1375,11 @@ class Daemon:
 
     async def _m_morning(self, params, send, reader) -> None:
         """Today's Morning Drop for the window/CLI/chat. {"force": true} builds a new one
-        (no phone push unless {"push": true})."""
+        (no phone push unless {"push": true}). {"saved_only": true} never builds one."""
         from amrit import morning as mo
 
         d = None if params.get("force") else mo.load()
-        if d is None:
+        if d is None and not params.get("saved_only"):
             d = await self.run_morning("you", push=bool(params.get("push")))
         await send({"type": "morning", "data": d})
 

@@ -5,6 +5,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 ## Layout
 - `amrit/daemon.py` core service: TCP 127.0.0.1 + per-start token, JSON lines. CLI, robot, voice are thin clients (`amrit/client.py`).
 - `amrit/agent.py` agent loop; `toolroute.py` per-message local / cloud / web choice (rules, emits a `plan` event); `router.py` task routing + key pool; `providers.py` Groq/Gemini; `llm.py` Ollama.
+- `amrit/remote.py` the Android app's link (contract: `docs/PHONE_APP.md`): small HTTP listener bound only to the Tailscale IPv4 (rechecked every 60 s), one-time QR pairing (`amrit phone app`), only token hashes in `~/.amrit/devices.json`, `REMOTE_ALLOWED` + `remote_params` decide what a phone may call, 503 and streams cut in local-only mode, event trigger `app`.
 - `amrit/events.py` every step is an event (SQLite + daily JSONL). New step kinds must use `EVENT_TYPES`.
 - `amrit/keys.py` secrets only in OS keyring; SQLite holds labels/status.
 - `amrit/memory.py`, `projects.py`, `files.py`, `safety.py` Phase 3 memory, repo scanner, file index, read deny-lists.
@@ -32,6 +33,7 @@ Personal AI agent daemon for Windows (Python 3.12). Spec and roadmap: README.md.
 - Vault files are never read, indexed or put in prompts. The page never gets file paths: adding goes through `Bridge.vaultAdd` (Windows file dialog), opening through `Bridge.openVault` (path checked inside `vault/.open`, runnable types only revealed). `vault_add`/`vault_open` stay out of `ALLOWED`.
 - The vault passcode is typed by the user at unlock. Never put the user's passcode in code, tests, config or logs; tests use their own made-up code. Never log `params` of `vault_setup`/`vault_unlock`/`vault_change`.
 - Writes outside `~/.amrit`, sends, deletes and account changes go through `Approvals` cards; only `actions.execute` performs them, after a Yes.
+- The phone link never binds anything but the Tailscale IP, stores tokens only hashed, and stays off in local-only mode. Adding to `REMOTE_ALLOWED` needs a `remote_params` entry; vault, keys, sign-ins, profile, files and shutdown never go in.
 - New config keys: add to `DEFAULT_CONFIG` as a `[section]`; `upgrade_config()` appends missing sections to existing files.
 
 ## Dev

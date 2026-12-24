@@ -43,7 +43,7 @@ def humanize(ev: dict) -> str:
             return f"Job: {s[5:-1][:48]}"
         if ev.get("trigger") == "recipe":
             return f"Running recipe: {(m.group(1) if m else s)[:44]}"
-        if ev.get("trigger") == "phone":
+        if ev.get("trigger") in ("phone", "app"):
             return f"Phone: {(m.group(1) if m else s)[:48]}"
         return f"Reading: {m.group(1)[:48]}" if m else "Reading your message"
     if t == "plan":

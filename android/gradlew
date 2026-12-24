@@ -1,0 +1,5 @@
+#!/bin/sh
+dir=$(dirname "$0")
+java="java"
+[ -n "$JAVA_HOME" ] && java="$JAVA_HOME/bin/java"
+exec "$java" -Xmx64m -classpath "$dir/gradle/wrapper/gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain "$@"

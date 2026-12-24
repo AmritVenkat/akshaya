@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Amrit</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <section id="pair" hidden>
+    <h1>Amrit</h1>
+    <p class="muted">On your laptop run: <code>amrit phone app</code></p>
+    <button id="scan" class="primary big">Scan QR</button>
+    <label for="pairtext" class="muted">or paste the link</label>
+    <input id="pairtext" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="amrit://pair?...">
+    <button id="pairgo" class="big">Pair with link</button>
+    <p id="pairmsg" class="warn" role="alert"></p>
+  </section>
+
+  <div id="app" hidden>
+    <div id="banner" role="alert" hidden><span id="bannertext"></span><button id="bannerbtn"></button></div>
+    <main>
+      <section id="home" class="screen">
+        <canvas id="robot" aria-label="Amrit" role="img"></canvas>
+        <div id="pills" class="row center"></div>
+        <article class="card">
+          <header class="row"><h2>Today</h2><button id="refresh" class="small">Refresh</button></header>
+          <div id="brief" class="muted">Loading…</div>
+        </article>
+      </section>
+
+      <section id="chat" class="screen" hidden>
+        <header class="row"><h2>Chat</h2><button id="newchat" class="small">New chat</button></header>
+        <div id="log" aria-live="polite"></div>
+        <form id="composer">
+          <textarea id="msg" rows="1" placeholder="Ask Amrit…"></textarea>
+          <button id="sendbtn" class="primary" type="submit">Send</button>
+        </form>
+      </section>
+
+      <section id="inbox" class="screen" hidden>
+        <header class="row"><h2>Inbox</h2><button id="inboxrefresh" class="small">Refresh</button></header>
+        <p id="decided" class="muted" role="status"></p>
+        <div id="cards"></div>
+      </section>
+
+      <section id="saved" class="screen" hidden>
+        <header class="row"><h2>Recipes</h2><button id="savedrefresh" class="small">Refresh</button></header>
+        <p id="savedmsg" class="muted" role="status"></p>
+        <div id="recipes"></div>
+        <h2>Jobs</h2>
+        <div id="jobs"></div>
+      </section>
+
+      <section id="settings" class="screen" hidden>
+        <h2>Settings</h2>
+        <article class="card">
+          <dl>
+            <dt>Laptop</dt><dd id="s-name"></dd>
+            <dt>Host</dt><dd id="s-host"></dd>
+            <dt>App version</dt><dd id="s-version"></dd>
+          </dl>
+        </article>
+        <button id="unpair" class="big danger">Unpair this phone</button>
+        <p class="muted">To revoke its access on the laptop too: <code>amrit phone devices</code>, then <code>amrit phone revoke &lt;id&gt;</code>.</p>
+        <p class="muted center-text">Built by Amrit</p>
+      </section>
+    </main>
+    <nav>
+      <button data-tab="home" aria-current="page">Home</button>
+      <button data-tab="chat">Chat</button>
+      <button data-tab="inbox">Inbox<span id="badge" hidden></span></button>
+      <button data-tab="saved">Recipes</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+  </div>
+  <script src="robot.js"></script>
+  <script src="md.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

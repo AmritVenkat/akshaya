@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original mark: a crimson disc with a white six-strand web. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF4D6A"
+        android:pathData="M54,22a32,32 0,1 1,0 64a32,32 0,1 1,0 -64z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M54,28L54,80M31.5,41L76.5,67M31.5,67L76.5,41" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:strokeLineJoin="round"
+        android:pathData="M54,36Q59,42 69.6,45Q66,54 69.6,63Q59,66 54,72Q49,66 38.4,63Q42,54 38.4,45Q49,42 54,36Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,46L60.9,50L60.9,58L54,62L47.1,58L47.1,50Z" />
+</vector>

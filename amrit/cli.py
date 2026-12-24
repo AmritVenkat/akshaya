@@ -427,7 +427,70 @@ def hook_setup() -> int:
     return 0
 
 
-def phone_cmd(action: str) -> int:
+def phone_app_cmd() -> int:
+    """Show the QR that pairs the Android app."""
+    try:
+        msg = asyncio.run(client.call("app_pair_code"))
+    except client.DaemonNotRunning as e:
+        err.print(f"[red]{e}[/]")
+        return 1
+    if msg.get("type") != "app_code":
+        why = msg.get("message", "failed")
+        err.print(why, style="red", markup=False)
+        if "Tailscale" in why:
+            console.print("Install Tailscale from https://tailscale.com/download on this laptop "
+                          "and on your phone,\nsign in on both with the same account, then run: "
+                          "amrit phone app", highlight=False)
+        return 1
+    import segno
+
+    print()
+    segno.make(msg["qr_text"], error="m").terminal(compact=True, border=2)
+    console.print(msg["qr_text"], highlight=False, markup=False, soft_wrap=True)
+    console.print(f"\nOpen the {bot_name()} app on your phone → Pair → scan "
+                  "(the code works once, for 10 minutes).", highlight=False)
+    return 0
+
+
+def phone_devices_cmd(action: str, device_id: str | None) -> int:
+    """List or remove paired phones; works on the file when the daemon is down."""
+    if action == "revoke" and not device_id:
+        err.print("Which one? amrit phone revoke <id> (see amrit phone devices)", markup=False)
+        return 1
+    try:
+        if action == "revoke":
+            msg = asyncio.run(client.call("app_revoke", {"id": device_id}))
+        else:
+            msg = asyncio.run(client.call("app_devices"))
+    except client.DaemonNotRunning:
+        from amrit.daemon import _owner_only
+        from amrit.remote import DeviceStore
+
+        store = DeviceStore(_owner_only)
+        if action == "revoke":
+            msg = ({"type": "ok"} if store.revoke(device_id) else
+                   {"type": "error", "message": f"no device {device_id!r}"})
+        else:
+            msg = {"type": "app_devices", "devices": store.public()}
+    if msg.get("type") == "error":
+        err.print(msg.get("message", "failed"), style="red", markup=False)
+        return 1
+    if action == "revoke":
+        console.print(f"Removed {device_id}.", highlight=False, markup=False)
+        return 0
+    if not msg["devices"]:
+        console.print("No phone app paired yet: amrit phone app", highlight=False)
+    for d in msg["devices"]:
+        console.print(f"{d['id']}  {d['device']}  paired {d['paired']}  "
+                      f"last seen {d['last_seen'] or 'never'}", highlight=False, markup=False)
+    return 0
+
+
+def phone_cmd(action: str, device_id: str | None = None) -> int:
+    if action == "app":
+        return phone_app_cmd()
+    if action in ("devices", "revoke"):
+        return phone_devices_cmd(action, device_id)
     try:
         msg = asyncio.run(client.call("phone", {"action": action}))
     except client.DaemonNotRunning as e:
@@ -969,8 +1032,11 @@ def build_parser() -> argparse.ArgumentParser:
     h = sub.add_parser("hook", help="coding agent bridge: reads a Claude Code hook from stdin")
     h.add_argument("action", nargs="?", choices=["setup"], help="print the settings.json snippet")
 
-    ph = sub.add_parser("phone", help="phone chat through your Telegram bot")
-    ph.add_argument("action", choices=["pair", "unpair", "status"], nargs="?", default="status")
+    ph = sub.add_parser("phone", help="your phone: the Android app and the Telegram bot")
+    ph.add_argument("action", nargs="?", default="status",
+                    choices=["app", "devices", "revoke", "pair", "unpair", "status"],
+                    help="app = pair the Android app; pair = pair the Telegram bot")
+    ph.add_argument("id", nargs="?", help="device id for revoke")
 
     n = sub.add_parser("notify", help="phone alerts")
     n.add_argument("action", choices=["test", "send"])
@@ -1045,7 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "usage":
         return usage_cmd(args.since)
     if args.cmd == "phone":
-        return phone_cmd(args.action)
+        return phone_cmd(args.action, args.id)
     if args.cmd == "notify":
         return notify_cmd(args.message)
     return chat(None)

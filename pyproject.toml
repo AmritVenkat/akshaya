@@ -17,6 +17,7 @@ dependencies = [
     "google-api-python-client>=2.100",
     "google-auth-oauthlib>=1.2",
     "cryptography>=42",
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]

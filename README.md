@@ -430,6 +430,23 @@ Commands: `/help`, `/new`, `/inbox`, `/today`, `/focus [minutes]`, `/stop`, `/st
   through Telegram's servers. Don't send anything you would not want stored there.
 - Turn it off with `[telegram] enabled = false`.
 
+## Phone app
+
+An Android app that talks to your laptop over Tailscale, a private network between your own
+devices. Nothing is opened to the internet.
+
+1. Install [Tailscale](https://tailscale.com/download) on the laptop and the phone, and sign in
+   on both with the same account.
+2. Run `amrit phone app`. It prints a QR code.
+3. In the Amrit app: **Pair**, then scan. The code works once, for 10 minutes.
+
+`amrit phone devices` lists paired phones (5 at most) and `amrit phone revoke <id>` removes one.
+The phone can chat, answer Yes/No cards, run recipes and jobs, use the timer and read today's
+Morning Drop and the log. It can never reach the vault, keys, sign-ins, your profile or your
+files directly, though a chat answer may quote what Amrit knows. While local-only mode is on the
+link refuses every call. `[remote] enabled = false` turns it off. Protocol:
+[docs/PHONE_APP.md](docs/PHONE_APP.md).
+
 ## Claude Code pings
 
 Claude Code can report to Amrit, so the robot reacts and your phone buzzes when you are away.
