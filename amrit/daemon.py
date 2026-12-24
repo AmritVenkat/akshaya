@@ -174,6 +174,7 @@ class Daemon:
         while True:
             try:
                 self.approvals.expire_old(14)
+                await self._google_signin_reminders()
                 from datetime import date
                 gone = self.approvals.expire_past_deadline(date.today().isoformat())
                 if gone:
@@ -193,6 +194,50 @@ class Daemon:
                 self.log.emit("error", f"scheduler: {type(e).__name__}: {e}", ok=False,
                               trigger="schedule")
             await asyncio.sleep(300)
+
+    SIGNIN_REMIND_DAYS = 6   # Google signs Testing-mode apps out after 7 days
+
+    async def _google_signin_reminders(self, now: float | None = None) -> list[str]:
+        """Once a day per extra Gmail account: remind to sign in again from day 6, or at once
+        if Google already signed it out. Returns the labels reminded (for tests)."""
+        from datetime import date
+        from amrit.connectors import google as gg
+
+        now = now or time.time()
+        today = date.fromtimestamp(now).isoformat()
+        reminded = []
+        for r in gg.extra_accounts():
+            key = f"gsignin_reminded_{r['label']}"
+            if self.router.settings.get(key) == today:
+                continue
+            age_days = (now - r["since"]) / 86400 if r.get("since") else 0
+            expired = False
+            if not self.router.privacy and (age_days >= self.SIGNIN_REMIND_DAYS - 1):
+                try:   # a real check, from day 5 only, at most once a day
+                    await asyncio.to_thread(gg.credentials, r["label"])
+                except gg.NeedsLogin:
+                    expired = True
+                except Exception:
+                    pass
+            if not expired and age_days < self.SIGNIN_REMIND_DAYS:
+                continue
+            self.router.settings.set(key, today)
+            who = r["email"] or r["label"]
+            head = ("Google signed out" if expired else "Google signs out soon")
+            msg = (f"🔑 {head}: {who} (Gmail '{r['label']}'). Sign in again so the hackathon "
+                   f"scout keeps reading it:\namrit google login --account {r['label']}")
+            self.log.emit("system", redact(msg.splitlines()[0]), trigger="schedule")
+            sent = False
+            if self.telegram and self.telegram.chat_id and not self.router.privacy:
+                try:
+                    await self.telegram.say(msg)
+                    sent = True
+                except Exception:
+                    pass
+            if not sent:
+                await self._notify(msg, "🔑 Gmail sign-in", trigger="schedule", force=True)
+            reminded.append(r["label"])
+        return reminded
 
     def _ntfy_ok(self) -> bool:
         """ntfy is set up and allowed right now (local-only mode keeps every call local)."""

@@ -211,3 +211,45 @@ def test_cli_accounts_and_test_user_hint(monkeypatch, capsys):
 
 def test_google_refresh_token_is_redacted():
     assert TOKEN not in redact(f'{{"refresh_token_x": "{TOKEN}"}} and {TOKEN}')
+
+
+def test_signin_reminder_day_six_and_when_signed_out(monkeypatch):
+    """Extra Gmail accounts: remind once a day from day 6, or at once when Google signed out."""
+    import time
+    from amrit.connectors import google as gg
+    from tests.test_recipes import with_daemon
+
+    now = time.time()
+    rows = [{"label": "hack", "email": "h@example.edu", "since": now - 2 * 86400},
+            {"label": "old", "email": "o@example.edu", "since": now - 6.2 * 86400}]
+    monkeypatch.setattr(gg, "extra_accounts", lambda: rows)
+    checked = []
+
+    def creds(label=None):
+        checked.append(label)
+        if label == "old":
+            raise gg.NeedsLogin("expired")
+
+    monkeypatch.setattr(gg, "credentials", creds)
+    sent = []
+
+    async def fn(d):
+        async def notify(msg, title=None, **kw):
+            sent.append(msg)
+            return True
+        d._notify = notify
+        assert await d._google_signin_reminders(now) == ["old"]      # day 2: quiet, no check
+        assert checked == ["old"] and "amrit google login --account old" in sent[0]
+        assert "signed out" in sent[0]
+        assert await d._google_signin_reminders(now + 60) == []      # once a day
+        rows[0]["since"] = now - 6 * 86400                            # hack reaches day 6
+        assert await d._google_signin_reminders(now + 120) == ["hack"]
+        assert "signs out soon" in sent[1]
+        await client_privacy(d)
+        rows[0]["since"] = now - 9 * 86400
+        assert await d._google_signin_reminders(now + 2 * 86400) == ["hack", "old"]  # next day
+
+    async def client_privacy(d):
+        d.router.set_privacy(True)    # local-only: no network check, reminder still logged
+
+    with_daemon(fn)

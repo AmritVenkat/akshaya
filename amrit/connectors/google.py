@@ -84,19 +84,24 @@ def index_file() -> Path:
 def _rows() -> list[dict]:
     try:
         data = json.loads(index_file().read_text(encoding="utf-8"))
-        return [{"label": r["label"], "email": str(r.get("email") or "")} for r in data
+        return [{"label": r["label"], "email": str(r.get("email") or ""),
+                 "since": float(r.get("since") or 0)} for r in data
                 if LABEL.fullmatch(str(r.get("label") or ""))]
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return []
 
 
-def _set_row(label: str, email: str | None) -> None:
-    """Add or replace one row of the index; email=None removes it."""
+def _set_row(label: str, email: str | None, since: float | None = None) -> None:
+    """Add or replace one row of the index; email=None removes it. `since` is the sign-in
+    time (kept from the old row when not given): Testing apps sign out after 7 days."""
+    import time
     from amrit.daemon import _owner_only
 
+    old = next((r for r in _rows() if r["label"] == label), None)
     rows = [r for r in _rows() if r["label"] != label]
     if email is not None:
-        rows.append({"label": label, "email": email if "@" in email else ""})
+        rows.append({"label": label, "email": email if "@" in email else "",
+                     "since": since if since is not None else (old or {}).get("since") or time.time()})
     config.ensure_home()
     tmp = index_file().with_suffix(".tmp")
     tmp.write_text(json.dumps(rows), encoding="utf-8")
@@ -114,7 +119,7 @@ def accounts() -> list[dict]:
     if is_connected():
         email = next((r["email"] for r in _rows() if r["label"] == MAIN), "")
         out.append({"label": MAIN, "email": email})
-    return out + extra_accounts()
+    return out + [{"label": r["label"], "email": r["email"]} for r in extra_accounts()]
 
 
 def remember_main_email() -> None:
@@ -158,7 +163,8 @@ def login(account: str | None = None) -> str:
     saved_scopes = scopes if label else list(creds.scopes or SCOPES)
     _keyring().set_password(SERVICE, _keyring_user(label), json.dumps(
         {"refresh_token": creds.refresh_token, "scopes": saved_scopes}))
-    _set_row(label or MAIN, email)
+    import time
+    _set_row(label or MAIN, email, since=time.time())
     return email
 
 
