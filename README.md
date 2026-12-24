@@ -13,6 +13,18 @@ projects, goals and schedule, checks your mail, GitHub, LeetCode and the web, an
 
 ![Amrit's moods](docs/robot-moods.png)
 
+## What chat can do
+
+- Answers with live data: GitHub, LeetCode, mail, calendar, tasks, fitness, your projects and
+  files, its own card inbox, and the web. "Any hackathon emails in my college mail this week?"
+  lists the mails themselves; web search is not used when mail or files are in the answer.
+- Controls Amrit itself, right away: focus mode and timers, local-only on/off, run a saved
+  recipe, schedule / pause / resume / delete recurring jobs, answer a card ("approve card 12",
+  "say no to <title>"), play/pause, next/previous track, volume, mute, lock. If two cards or jobs
+  match, it lists them and does nothing. Recipes and jobs can't trigger these.
+- Proposes everything else as a Yes/No card (tasks, events, tidying a folder). Dates like
+  "friday" or "25 dec" are worked out on the laptop, not by the model.
+
 ## Quick start
 
 ```powershell

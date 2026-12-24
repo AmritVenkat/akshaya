@@ -17,7 +17,7 @@ import secrets
 import time
 from pathlib import Path
 
-from amrit import __version__, config
+from amrit import __version__, chat_actions, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
@@ -73,6 +73,7 @@ class Daemon:
         self.morning = Morning(cfg, self.router, self.hub, self.approvals)
         self.agent.morning = self.morning
         self.agent.about = self.about_state
+        self.agent.act = self.chat_action
         self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
         self._timer_task: asyncio.Task | None = None
@@ -408,6 +409,10 @@ class Daemon:
         self.hub.invalidate("tasks")
         self.hub.invalidate("cal")
         return {"card": self.approvals.get(card_id), "status": status, "result": result}
+
+    async def chat_action(self, action: str, args: dict, by: str) -> dict:
+        """One action on Amrit itself, asked for in chat (see chat_actions)."""
+        return await chat_actions.execute(self, action, args, by)
 
     async def _phone_loop(self) -> None:
         since = self.router.settings.get("phone_since", "10m")
@@ -848,6 +853,7 @@ class Daemon:
         Never for private or sensitive replies, and never breaks the chat."""
         done = turn.done
         if (not self.cfg.recipes_offer or not done or done.get("private") or done.get("sensitive")
+                or done.get("action")
                 or len(turn.tools) < max(1, self.cfg.recipes_min_tools)
                 or len(redact(prompt).strip()) > recipes.MAX_PROMPT
                 or len(prompt.split()) < 3):   # greetings like "good morning" aren't recipes

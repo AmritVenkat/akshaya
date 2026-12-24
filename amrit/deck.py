@@ -186,7 +186,7 @@ class Deck:
 
     # ---- actions -------------------------------------------------------
 
-    async def run(self, action: str, confirm: bool) -> None:
+    async def run(self, action: str, confirm: bool, source: str = "phone app") -> None:
         """Do one action from the list. Raises ValueError / OSError with the reason."""
         if action not in ACTIONS:
             raise ValueError("unknown action")
@@ -198,7 +198,8 @@ class Deck:
         if len(self._recent) >= RATE_MAX:
             raise ValueError("too many actions, wait a few seconds")
         self._recent.append(now)
-        self.d.log.emit("system", f"phone app: deck {action}", trigger="app", action=action)
+        self.d.log.emit("system", f"{source}: deck {action}",
+                        trigger="app" if source == "phone app" else "you", action=action)
         if action in KEYS:
             vk, times = KEYS[action]
             for _ in range(times):

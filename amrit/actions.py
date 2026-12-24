@@ -162,6 +162,62 @@ def parse_date(s: str | None) -> str | None:
     return m.group(0) if m else None
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_MONTH_NAMES = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+          r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DATE_WORDS = re.compile(
+    r"\b(?:(?P<after>day after (?:tomorrow|tmrw))|(?P<tomorrow>tomorrow|tmrw|tmr)"
+    r"|(?P<today>today|tonight)"
+    r"|in (?P<n>\d{1,3}|a|one|two|three) (?P<unit>day|week)s?"
+    r"|(?:(?P<which>next|this|coming|on) )?(?P<wd>(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
+    r"|(?P<which2>next|this|coming|on) (?P<wd2>mon|tue|wed|thu|thur|thurs|fri|sat|sun)"
+    r"|(?P<d1>\d{1,2})(?:st|nd|rd|th)?(?: of)? (?P<m1>" + _MONTH + r")(?:,? (?P<y1>20\d\d))?"
+    r"|(?P<m2>" + _MONTH + r")\.? (?P<d2>\d{1,2})(?:st|nd|rd|th)?(?:,? (?P<y2>20\d\d))?"
+    r"|(?P<iso>20\d\d-\d\d-\d\d)"
+    r"|(?<![\d/.])(?P<d3>\d{1,2})/(?P<m3>\d{1,2})(?:/(?P<y3>(?:20)?\d\d))?(?![\d/]))\b", re.I)
+
+
+def find_date(text: str, today: date | None = None) -> str | None:
+    """The first date the words name, worked out in code (models get weekdays wrong).
+    "friday" and "next friday" are the first Friday after today; "this friday" may be today.
+    A day and month without a year is the next time it comes; dd/mm, not mm/dd."""
+    today = today or date.today()
+    for m in _DATE_WORDS.finditer(text):
+        g = m.groupdict()
+        try:
+            if g["after"]:
+                return (today + timedelta(days=2)).isoformat()
+            if g["tomorrow"]:
+                return (today + timedelta(days=1)).isoformat()
+            if g["today"]:
+                return today.isoformat()
+            if g["n"]:
+                n = {"a": 1, "one": 1, "two": 2, "three": 3}.get(g["n"].lower()) or int(g["n"])
+                return (today + timedelta(days=n * (7 if g["unit"].lower() == "week" else 1))
+                        ).isoformat()
+            word = (g["wd"] or g["wd2"] or "").lower()
+            if word:
+                wd = next(i for i, d in enumerate(_WEEKDAYS) if d.startswith(word[:3]))
+                ahead = (wd - today.weekday()) % 7
+                if not ahead and (g["which"] or g["which2"] or "").lower() != "this":
+                    ahead = 7
+                return (today + timedelta(days=ahead)).isoformat()
+            if g["iso"]:
+                return date.fromisoformat(g["iso"]).isoformat()
+            day = int(g["d1"] or g["d2"] or g["d3"])
+            month = (int(g["m3"]) if g["m3"]
+                     else _MONTH_NAMES.index((g["m1"] or g["m2"]).lower()[:3]) + 1)
+            year = g["y1"] or g["y2"] or g["y3"]
+            if year:
+                return date(int(year) + (2000 if len(year) == 2 else 0), month, day).isoformat()
+            d = date(today.year, month, day)
+            return (d if d >= today else date(today.year + 1, month, day)).isoformat()
+        except ValueError:   # 31/2 and the like
+            continue
+    return None
+
+
 def is_future(d: str | None, today: date | None = None) -> bool:
     if not d:
         return True  # unknown deadline: keep, the card says "no date"

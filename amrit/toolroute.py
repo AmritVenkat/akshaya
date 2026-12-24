@@ -46,6 +46,14 @@ HEAVY = re.compile(r"\b(write|code|debug|fix|explain|step by step|compare|design
                    r"algorithm|prove|analy[sz]e|refactor|review|summari[sz]e)\b|```", re.I)
 
 
+# about Amrit's own things: nothing on the web can answer these
+OWN = re.compile(
+    r"\bmy (\w+ )?(inbox|cards?|recipes?|jobs|timer|vault|settings)\b|\binbox\b|"
+    r"\b(hackathon|approval|pending) cards?\b|\bcards? #?\d+|\bcard (as )?(yes|no)\b|"
+    r"\b(focus|local[- ]only) mode\b|\bsaved recipes?\b|\brecipes? (named|called)\b|"
+    r"\b(recurring|scheduled) jobs?\b|\b(start|stop|set) (a |the )?timer\b", re.I)
+
+
 @dataclass
 class Choice:
     tool: str            # "local" | "api" | "web"
@@ -78,7 +86,7 @@ def web_queries(q: str, today: date | None = None) -> list[str]:
 
 
 def choose(text: str, *, privacy: bool, private_ctx: bool, can_search: bool,
-           web_on: bool = True) -> Choice:
+           web_on: bool = True, no_web: bool = False) -> Choice:
     m = PREFIX.match(text)
     forced = m.group("p").lower() if m else ""
     q = text[m.end():] if m else text
@@ -90,6 +98,9 @@ def choose(text: str, *, privacy: bool, private_ctx: bool, can_search: bool,
     fresh = (forced in ("web", "search") or bool(WEB_INTENT.search(q)) or bool(SITES.search(q))
              or bool(ONLINE.search(q)) or bool(HACK.search(q))
              or bool(year and int(year.group(1)) >= date.today().year - 1))
+    if forced not in ("web", "search") and (no_web or OWN.search(q)):
+        # mail or files are in this answer, or it is about Amrit itself: no web search
+        fresh = False
     if private_ctx:
         # only your own words go to the search engine; the answer is written locally
         if fresh and can_search and web_on:
