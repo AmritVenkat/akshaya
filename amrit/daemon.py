@@ -69,6 +69,7 @@ class Daemon:
 
         self.morning = Morning(cfg, self.router, self.hub, self.approvals)
         self.agent.morning = self.morning
+        self.agent.about = self.about_state
         self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
         self._timer_task: asyncio.Task | None = None
@@ -639,6 +640,58 @@ class Daemon:
 
     async def _m_ping(self, params, send, reader) -> None:
         await send({"type": "pong", "version": __version__})
+
+    def about_state(self) -> str:
+        """Amrit's own live state, in plain lines, for chat questions about Amrit itself.
+        Names and counts only: no secrets, no file contents."""
+        from datetime import datetime
+
+        lines = [f"Version {__version__}. Local model: {self.cfg.local_model}. Chat route: "
+                 + " -> ".join(self.cfg.routes.get("chat", []) or ["default"]) + "."]
+        lines.append("Local-only mode: " + ("ON (nothing leaves this laptop)" if self.router.privacy
+                                            else "off"))
+        t = self.timer_state()
+        lines.append(f"Timer: {t['label']} with {t['remaining_s'] // 60} min left"
+                     + (" (focus: pushes muted)" if t.get("focus") else "") if t else "Timer: none running")
+        lines.append(f"Cards waiting for a yes/no: {self.approvals.pending_count()}")
+        rs = recipes.list_all()
+        lines.append(f"Saved recipes: {len(rs)}" + (": " + ", ".join(
+            f"{r['name']} ({r['title']}, run {r.get('runs', 0)}x)" for r in rs[:12]) if rs else ""))
+        js = jobs.list_all()
+        if js:
+            lines.append(f"Recurring jobs: {len(js)}")
+            for j in js[:12]:
+                nxt = (datetime.fromtimestamp(j["next_run"]).strftime("%a %d %b %H:%M")
+                       if j.get("next_run") else "not scheduled")
+                lines.append(f"  #{j['id']} {j['title']}: {jobs.describe(j['schedule'])}, "
+                             + ("paused" if j.get("paused") else f"next {nxt}"))
+        else:
+            lines.append("Recurring jobs: none")
+        paired = bool(self.telegram and self.telegram.chat_id)
+        lines.append("Phone: Telegram chat " + ("paired" if paired else
+                     "bot running, not paired (amrit phone pair)" if self.telegram else
+                     "not set up (amrit keys add telegram main)")
+                     + "; ntfy pushes " + ("on" if self.cfg.ntfy_topic else "off"))
+        try:
+            from amrit.connectors import google as gg, health as hl
+            google, health = gg.is_connected(), hl.is_connected()
+        except Exception:
+            google = health = False
+        keys = {p: sum(1 for k in self.keys.list(p) if k.available)
+                for p in ("groq", "gemini", "tavily", "brave", "github")}
+        lines.append("Accounts: Google (Gmail/Calendar/Tasks) " + ("connected" if google else "not connected")
+                     + "; Google Health " + ("connected" if health else "not connected")
+                     + "; GitHub " + ("connected" if keys["github"] else "no token")
+                     + "; LeetCode " + (f"user {self.cfg.leetcode_username}"
+                                        if self.cfg.leetcode_username else "not set"))
+        lines.append(f"Model keys: groq {keys['groq']}, gemini {keys['gemini']}; web search keys: "
+                     f"tavily {keys['tavily']}, brave {keys['brave']}")
+        lines.append(f"Morning Drop at {self.cfg.morning_hour}:00, evening check-in at "
+                     f"{self.cfg.checkin_hour}:00")
+        v = self.vault.status()
+        lines.append("Vault: " + ("not set up" if not v["set_up"] else
+                                  "unlocked" if v["unlocked"] else "locked"))
+        return "\n".join(lines)
 
     async def _m_status(self, params, send, reader) -> None:
         await send({

@@ -47,7 +47,50 @@ was made, tell them to start the message with "create a task" or "remind me to".
 Changes go through Yes/No cards: the user can
 say "organize my Downloads" (sorts loose files into folders, with a preview), "undo the last
 organize", "remind me to ..." or "add ... to my calendar". Other changes to files or
-accounts are not built yet."""
+accounts are not built yet.
+When the user asks about you ({bot}): your features, settings, recipes, jobs, phone, modes or
+accounts, answer only from the <data source="amrit"> block; never guess about your own state.
+Speak as yourself ("I can ...", "you have 2 recipes"); never mention the block or where the
+information came from."""
+
+# What Amrit is and how to use it: read into the prompt when the user asks about Amrit itself.
+ABOUT_AMRIT = """What Amrit can do (and how):
+- Chat: here, in the Amrit window, `amrit chat`, or the phone. It reads live data when asked:
+  GitHub, LeetCode, Gmail and Google Health (these two stay on the local model), Google Calendar
+  and Tasks, the user's code projects, indexed files (local model), Amrit's card inbox, and the
+  web (Tavily/Brave search; start a message with "web:" to force one).
+- Yes/No cards: Amrit never changes things by itself. "remind me to ...", "add ... to my
+  calendar", "create a task ...", "organize my Downloads" (with preview), "undo the last
+  organize", "add these hackathons to my inbox". Cards are answered in the Inbox tab, with
+  `amrit inbox`, or with phone buttons. Hackathon cards clear after their deadline.
+- Recipes: after a question that used 2+ tools Amrit offers to save it; then
+  `amrit recipe list|run <name>|add "<request>"|rm <name>`, phone /recipes and /run <name>.
+- Recurring jobs: `amrit job add "weekdays 08:00" --recipe <name>` (also "mon,wed,fri 18:00",
+  "every 2h"); `amrit job list|pause|resume|run|rm`; phone /jobs, /every, /pause, /resume; listed
+  in the Today tab. Results go to Telegram, else ntfy.
+- Phone: Telegram chat with the user's own bot (`amrit phone pair`, only the paired chat is
+  answered) and ntfy pushes with Yes/No buttons. Answers that used private files never go to
+  the phone.
+- Morning Drop each morning (hackathons, news, insights, today's plan) and an evening check-in.
+  Scout finds hackathons and makes cards.
+- Robot: floating on the desktop; click for the ring menu (open tabs, Focus 25 min, quick note,
+  local only, hide for an hour); a status chip shows live steps; it shoots a web when a task
+  finishes and reacts to Claude Code (`amrit hook setup`).
+- Focus timer (`amrit timer`, robot menu): mutes pushes while on.
+- Local-only mode (`amrit privacy on|off`, robot menu): every model call stays on this laptop
+  (Ollama); no web search, no phone pushes.
+- Vault: encrypted files the user adds in the Vault tab; unlocked with the user's passcode;
+  Amrit never reads vault files.
+- Memory: "remember that ..." keeps a fact; Amrit also learns lasting facts from chat.
+- Not built yet: sending email, editing files other than organize, voice in the new app (use
+  `amrit start --qt` for push-to-talk)."""
+
+SELF_INTENT = re.compile(
+    r"\b(what can you do|what do you do|what are you|who are you|about (you|yourself|amrit)|"
+    r"your (features|abilities|skills|settings|status|commands)|features|how do i use|"
+    r"recipes?|(scheduled|recurring|my) jobs?|schedules?|telegram|paired|pairing|ntfy|"
+    r"local[- ]only|privacy mode|offline mode|which model|what model|focus( mode)?|timer|vault|"
+    r"morning drop|check-?in|connected|accounts?|version|amrit)\b", re.I)
 
 FILE_INTENT = re.compile(
     r"\b(where('?s| is| are| did| do)|which (file|pdf|doc|document|folder|note)|find (my|the|a|all)"
@@ -115,6 +158,7 @@ class Agent:
         self.web_search_on = web_search_on
         self.learn_on = learn
         self.morning = None           # set by the daemon: the Morning Drop builder
+        self.about = None             # set by the daemon: Amrit's live state as text
         from collections import deque
         self._recent_web: deque = deque(maxlen=120)   # real search results, to check links
         self._private_local: set[str] = set()
@@ -211,6 +255,16 @@ class Agent:
                                   f'{_esc(h["text"][:900])}\n</data>')
                 system += ("\n\nFile search results for the user's question (cite the paths):\n"
                            + "\n".join(blocks))
+
+        if self.about and SELF_INTENT.search(user_text):
+            await emit("tool_call", "amrit.about  features and live state", tool="amrit.about")
+            try:
+                state = self.about()
+            except Exception as e:   # never break the chat over this
+                state = f"(live state unavailable: {type(e).__name__})"
+            system += (f'\n\nAbout yourself:\n<data source="amrit">\n{_esc(ABOUT_AMRIT)}\n\n'
+                       f"Live state right now:\n{_esc(state)}\n</data>")
+            await emit("tool_result", "amrit.about ok", tool="amrit.about")
 
         if self.hub:
             extra, private = await self._connector_context(user_text, emit)

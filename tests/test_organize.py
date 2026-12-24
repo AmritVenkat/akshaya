@@ -325,3 +325,27 @@ def test_chat_knows_the_card_inbox():
     assert "#1 [hackathon] XYZ Hack (deadline 2027-01-05, online)" in text
     assert inbox_text([]).startswith("The inbox is empty")
     log.close()
+
+
+def test_chat_knows_about_itself():
+    """Questions about Amrit read the feature guide + live state; other chats don't."""
+    cfg, log, ks, router, mem, ap, hub, model = setup({"Saved recipes: 1": "You have 1 recipe."})
+    agent = Agent(log, router, mem, hub=hub, approvals=ap)
+    agent.about = lambda: "Saved recipes: 1: day-check (Day Check, run 2x)"
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    asyncio.run(agent.chat([{"role": "user", "content": "do I have any recipes?"}], "you", send))
+    assert out[-1]["text"] == "You have 1 recipe."
+    tools = [m.get("event", {}).get("data", {}).get("tool") for m in out]
+    assert "amrit.about" in tools
+    out.clear()
+    asyncio.run(agent.chat([{"role": "user", "content": "explain binary search"}], "you", send))
+    assert "amrit.about" not in [m.get("event", {}).get("data", {}).get("tool") for m in out]
+    agent.about = lambda: 1 / 0                # a broken state never breaks the chat
+    out.clear()
+    asyncio.run(agent.chat([{"role": "user", "content": "what can you do?"}], "you", send))
+    assert out[-1]["type"] == "done"
+    log.close()
