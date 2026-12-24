@@ -21,6 +21,8 @@ TOOLS = {
     "tasks.create": "Creating a Google Task",
     "note.write": "Writing the note",
     "recipes.save": "Saving the recipe",
+    "claude.hooks": "Connecting Claude Code",
+    "claude.sessions": "Checking on Claude Code",
     "mail": "Reading your mail",
 }
 
@@ -36,6 +38,8 @@ def humanize(ev: dict) -> str:
             return f"{who} finished{where}"
         if d.get("event") == "Notification":
             return f"{who} needs your OK{where}"
+        if d.get("event") == "UserPromptSubmit":
+            return f"{who} started working{where}"
         return f"{who}: {s[:60]}"
     if t == "user_input":
         m = re.search(r'"(.+)"', s)

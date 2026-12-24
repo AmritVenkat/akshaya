@@ -34,6 +34,11 @@ const ERRORS = {
 };
 const explain = (code) => ERRORS[code] || `Something went wrong (${code}).`;
 
+// A web being spun: the loading mark. Static markup, never laptop data.
+const HEX = (r) => "M" + [0, 1, 2, 3, 4, 5].map((i) =>
+  `${(20 + r * Math.cos(i * Math.PI / 3)).toFixed(1)} ${(20 + r * Math.sin(i * Math.PI / 3)).toFixed(1)}`).join("L") + "Z";
+const SPIN = `<svg class="webspin" viewBox="0 0 40 40" role="img" aria-label="Loading"><path pathLength="100" d="M2 20H38M11 4.4L29 35.6M29 4.4L11 35.6${HEX(6)}${HEX(12)}${HEX(18)}"/></svg>`;
+
 // ---- offline cache ---------------------------------------------------------------------
 // The last successful answers, shown while the laptop is away. Storage may be missing or full:
 // every access is guarded and the app works without it.
@@ -171,6 +176,7 @@ function paintBanner() {
 
 // Everything marked .needs works only with the laptop. Nothing is queued for later.
 function gate() {
+  document.body.classList.toggle("offline", !up);
   for (const b of document.querySelectorAll(".needs")) b.disabled = !up || !!b.dataset.busy;
   $("sendbtn").disabled = !up || chatting;
   for (const h of document.querySelectorAll(".offhint")) { h.textContent = HINT; h.hidden = up; }
@@ -342,6 +348,7 @@ function startWatch() {
     if (ev.type === "agent_hook" && ev.data) {
       if (ev.data.event === "Stop") robot.strike();
       if (ev.data.event === "Notification") robot.shield();
+      deck.refresh();
     }
     if (ev.type === "approval_requested" || ev.type === "approval_answer") {
       loadState();
@@ -377,7 +384,8 @@ function fitting(messages) {
 
 // Runs one streamed answer (chat, recipe or job) into a new bubble.
 async function answer(method, params) {
-  const box = bubble("bot", "…");
+  const box = bubble("bot");
+  box.innerHTML = SPIN;
   let text = "", failed = "", painting = false, finished = false;
   const paint = () => {
     painting = false;
@@ -597,7 +605,9 @@ function loadSaved() {
 const NOTHING = "Nothing saved yet. It loads when the laptop is reachable.";
 const note = (target, text) => {
   $(target).className = target === "brief" ? "muted" : "";
-  $(target).replaceChildren(el("p", "muted", text));
+  const p = el("p", "muted", text);
+  if (text === "Loading…") p.insertAdjacentHTML("afterbegin", SPIN);
+  $(target).replaceChildren(p);
 };
 
 function renderCache() {
@@ -611,6 +621,7 @@ function renderCache() {
     const list = load(target);
     if (list) safely(() => renderList(target, list.data));
   }
+  deck.restore();
   restoreChat();
 }
 
@@ -630,7 +641,7 @@ function show(name) {
     if (b.dataset.tab === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  if (name === "home") { robot.start(); loadState(); }
+  if (name === "home") { robot.start(); loadState(); deck.refresh(); }
   else robot.stop();
   if (name === "inbox") loadInbox();
   if (name === "saved") loadSaved();
@@ -670,6 +681,7 @@ function boot() {
   const s = JSON.parse(N.status());
   $("pair").hidden = s.paired;
   $("app").hidden = !s.paired;
+  if (s.paired) pairbot.stop(); else pairbot.start();
   $("banner").hidden = true;
   up = false;
   downCode = null;
@@ -708,8 +720,9 @@ function forget() {
 }
 
 robot = window.AmritRobot($("robot"));
+const pairbot = window.AmritRobot($("pairbot"));
 deck = window.AmritDeck({
-  N, $, el, button, ask, has, explain, load, save, gate,
+  N, $, el, button, ask, has, explain, load, save, gate, SPIN,
   up: () => up,
   since: () => epoch,
   asleep() { goDown("asleep"); },
@@ -759,7 +772,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 setInterval(() => { if (!$("app").hidden) paintBanner(); }, 20000);   // keeps "N min ago" current
-setInterval(() => { if (!document.hidden && !$("app").hidden && tab === "home") loadState(); }, 30000);
+setInterval(() => { if (!document.hidden && !$("app").hidden && tab === "home") { loadState(); deck.refresh(); } }, 30000);
 
 boot();
 })();

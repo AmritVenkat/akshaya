@@ -126,3 +126,51 @@ for one) also come as `{"type": "error", "message": ...}`.
 - **Screen** mode: shows `deck_screen` frames (~1 fps while visible, pinch-zoom), with the
   "turned off on laptop" message and the command when disabled.
 - App version 1.1.0, versionCode 2 (same signing key, installs over 1.0).
+
+## v1.3: side display = today's events + Claude Code panel
+
+`deck_state` gains two fields (others unchanged; `timer` stays in the payload but the side
+display no longer shows it):
+
+```
+"today": [ {"title": str, "start": "16:30" | "all day", "end": "17:30" | null,
+            "in_min": 48 | null,      // minutes until start, null when started/past/all-day
+            "now": bool, "past": bool} ],   // today's events in order, max 8, cached calendar
+"claude": {
+  "hooks": bool,                       // any Claude Code hook seen in the last 7 days
+  "sessions": [ {"project": str,       // folder name only
+                 "state": "working" | "needs_you" | "finished" | "idle",
+                 "since_min": int,     // minutes in this state
+                 "message": str | null // Notification text, e.g. "Claude needs your permission to use Bash"
+               } ],                    // sessions active in the last 12 h, needs_you first, max 6
+  "today": {"turns": int, "work_min": int}   // finished turns today; minutes Claude spent working
+}
+```
+
+Session states come from Claude Code hooks sent through `amrit hook`: `SessionStart` -> idle,
+`UserPromptSubmit` -> working (the prompt text is never stored or sent), `Notification` ->
+needs_you, `Stop` -> finished (adds a turn and its working minutes), `SessionEnd` -> removed.
+A session with no hook for 12 h is dropped. `amrit hook setup` prints the snippet for all five
+events; `amrit hook install` makes an Approvals card that, after Yes, merges the hooks into
+`~/.claude/settings.json` (backup kept, existing hooks preserved).
+
+Laptop details (no field or name changes to the above):
+- `today`: all-day events come first, with `now` and `past` both `false`. A timed event with no end
+  has `end: null` and is `past` once it has started. With more than 8, finished ones are dropped
+  first. `[]` when Google is not connected or in local-only mode.
+- `since_min` counts from the last state change. After a `Notification` the session stays
+  `needs_you` until `Stop` or the next prompt: none of the five hooks says "permission given".
+- The "Claude is waiting for your input" Notification that follows a finished turn leaves the
+  session `finished` (or `idle`), so it does not turn red.
+- `SessionStart` caused by compacting is ignored, and one for a `working` session keeps it working.
+- `work_min` is wall time from the prompt to `Stop` (permission waits included), since local
+  midnight.
+
+### Side display layout (v1.3)
+Left: big clock + date, then the **next event** card (title, start, "in 48 min" countdown, or
+"Now: <title>" if one is running). Middle: **Today** list (time + title, past ones dimmed, the
+current one highlighted). Right: **Claude Code** panel: each session as a row (project, state
+chip: Working spinner / Needs your OK in red with a pulse + one phone vibration when it first
+appears / Finished x min ago), and a footer "Today: N turns · M min of Claude work". If
+`hooks` is false: "Claude Code isn't connected yet — on the laptop run: amrit hook install".
+Bottom strip: cards waiting, CPU / RAM / battery small bars, local-only badge. No timer ring.

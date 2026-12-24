@@ -83,7 +83,9 @@ ABOUT_AMRIT = """What Amrit can do (and how):
   Scout finds hackathons and makes cards.
 - Robot: floating on the desktop; click for the ring menu (open tabs, Focus 25 min, quick note,
   local only, hide for an hour); a status chip shows live steps; it shoots a web when a task
-  finishes and reacts to Claude Code (`amrit hook setup`).
+  finishes and reacts to Claude Code.
+- Claude Code: `amrit hook install` (a Yes/No card) connects it; then ask "what is claude doing",
+  or see the phone's side display.
 - Focus timer (`amrit timer`, robot menu): mutes pushes while on.
 - Local-only mode (`amrit privacy on|off`, robot menu): every model call stays on this laptop
   (Ollama); no web search, no phone pushes.
@@ -94,10 +96,22 @@ ABOUT_AMRIT = """What Amrit can do (and how):
   laptop and the answer is read out by the Windows voice (`amrit voice test`, [voice] settings).
 - Not built yet: sending email, editing files other than organize."""
 
+# "is claude code done?": answered from the hook tracker itself, never by a model
+_CLAUDE = r"claude(?: code)?"
+CLAUDE_STATUS = re.compile(
+    r"^\W*(?:(?:hey|ok(?:ay)?|so|and|amrit|bro)\W+)*(?:"
+    rf"what(?:'?s| is| are) {_CLAUDE}(?: sessions?)?(?: currently)? (?:doing|up to|working on)"
+    rf"|(?:is|has) {_CLAUDE}(?: session)? (?:done|finished|still working|working|running|busy|"
+    r"stuck|waiting)(?: yet| for me| on me)?"
+    rf"|did {_CLAUDE} (?:finish|stop)"
+    rf"|does {_CLAUDE} need (?:me|my (?:ok|permission|input)|anything)"
+    rf"|{_CLAUDE}(?:'s)? (?:status|sessions?)"
+    r")(?: right now| now| yet)?\W*$", re.I)
+
 SELF_INTENT = re.compile(
     r"\b(what can you do|what do you do|what are you|who are you|about (you|yourself|amrit)|"
     r"your (features|abilities|skills|settings|status|commands)|features|how do i use|"
-    r"recipes?|(scheduled|recurring|my) jobs?|schedules?|telegram|paired|pairing|ntfy|"
+    r"claude code|recipes?|(scheduled|recurring|my) jobs?|schedules?|telegram|paired|pairing|ntfy|"
     r"local[- ]only|privacy mode|offline mode|which model|what model|focus( mode)?|timer|vault|"
     r"morning drop|check-?in|connected|accounts?|version|amrit)\b", re.I)
 
@@ -224,6 +238,7 @@ class Agent:
         self.learn_on = learn
         self.morning = None           # set by the daemon: the Morning Drop builder
         self.about = None             # set by the daemon: Amrit's live state as text
+        self.claude_status = None     # set by the daemon: what Claude Code is doing, as text
         self.act = None               # set by the daemon: runs an action on Amrit itself
         self.now = datetime.now       # tests fix the date
         from collections import deque
@@ -248,6 +263,15 @@ class Agent:
             fid = self.memory.add_fact("note", m.group("fact"))
             await emit("file_write", f"memory: saved note #{fid}", target="memory.facts", id=fid)
             reply = f"Got it, I'll remember that (note #{fid}). See everything with `amrit memory`."
+            await send({"type": "chunk", "text": reply})
+            await send({"type": "done", "run_id": run_id, "text": reply})
+            return run_id
+
+        if self.claude_status is not None and CLAUDE_STATUS.search(user_text):
+            await emit("tool_call", "claude.sessions  from the Claude Code hooks",
+                       tool="claude.sessions")
+            reply = self.claude_status()
+            await emit("tool_result", "claude.sessions ok", tool="claude.sessions")
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id

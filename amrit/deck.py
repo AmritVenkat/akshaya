@@ -17,7 +17,7 @@ import io
 import time
 from collections import deque
 from ctypes import wintypes
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from amrit import config, desktop_ctl
 from amrit.humanize import humanize
@@ -52,6 +52,7 @@ FRAME_GAP_S = 0.5            # 2 frames a second per device
 MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH = 320, 1280, 960
 JPEG_QUALITY = 55
 CALENDAR_EVERY_S = 600
+MAX_TODAY = 8
 SCREEN_OFF_MESSAGE = "screen view is off: run amrit deck screen on"
 
 
@@ -175,6 +176,7 @@ class Deck:
     def __init__(self, daemon):
         self.d = daemon
         self.win = Win32()
+        self.clock = lambda: datetime.now().astimezone()   # tests set their own
         self._recent: deque[float] = deque()          # times of accepted actions
         self._frame_at: dict[str, float] = {}         # device -> when its next frame may start
         self._calendar: list[dict] = []
@@ -270,6 +272,8 @@ class Deck:
                      if t else None,
             "pending": self.d.approvals.pending_count(),
             "next_event": self._next_event(),
+            "today": self._today(),
+            "claude": self.d.claude.view(),
             "privacy": self.d.router.privacy,
             "screen_view": config.deck_screen_view(),
             "activity": self._activity(),
@@ -287,28 +291,64 @@ class Deck:
                 return redact(line)
         return None
 
-    def _next_event(self) -> dict | None:
-        """The next timed event, from what was last read. Google is asked in the background,
-        at most once in CALENDAR_EVERY_S, and never in local-only mode."""
+    def _events(self) -> list[tuple[datetime, datetime | None, bool, str]]:
+        """(start, end, all_day, title) from what was last read, earliest first, all-day first.
+        Google is asked in the background, at most once in CALENDAR_EVERY_S, and never in
+        local-only mode."""
         if self.d.router.privacy:
-            return None
+            return []
         now = time.monotonic()
         if self._calendar_at is None or now - self._calendar_at >= CALENDAR_EVERY_S:
             self._calendar_at = now
             self.d._spawn(self._read_calendar())
-        here = datetime.now().astimezone()
+        out = []
         for e in self._calendar:
-            if e.get("all_day"):
-                continue
             try:
                 start = datetime.fromisoformat(str(e["start"]).replace("Z", "+00:00")).astimezone()
             except (KeyError, ValueError):
                 continue
-            if start > here:
-                return {"title": redact(str(e.get("summary", "")))[:80],
-                        "start": f"{start:%H:%M}",
+            try:
+                end = datetime.fromisoformat(str(e["end"]).replace("Z", "+00:00")).astimezone()
+            except (KeyError, ValueError):
+                end = None
+            out.append((start, end, bool(e.get("all_day")),
+                        redact(str(e.get("summary", "")))[:80]))
+        return sorted(out, key=lambda x: (x[0], not x[2]))
+
+    def _next_event(self) -> dict | None:
+        here = self.clock()
+        for start, _, all_day, title in self._events():
+            if not all_day and start > here:
+                return {"title": title, "start": f"{start:%H:%M}",
                         "in_min": int((start - here).total_seconds() // 60)}
         return None
+
+    def _today(self) -> list[dict]:
+        here = self.clock()
+        midnight = here.replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+        first, last = midnight.astimezone(), (midnight + timedelta(days=1)).astimezone()
+        rows = []
+        for start, end, all_day, title in self._events():
+            if all_day:   # Google's end date is the day after the last one
+                if start < last and (end or start + timedelta(days=1)) > first:
+                    rows.append({"title": title, "start": "all day", "end": None,
+                                 "in_min": None, "now": False, "past": False})
+                continue
+            if start >= last or (end or start) < first or (end == first and start < first):
+                continue
+            over = (end or start) <= here
+            rows.append({"title": title, "start": f"{start:%H:%M}",
+                         "end": f"{end:%H:%M}" if end else None,
+                         "in_min": int((start - here).total_seconds() // 60)
+                                   if start > here else None,
+                         "now": start <= here and not over, "past": over})
+        rows.sort(key=lambda r: r["start"] != "all day")   # stable: timed ones stay in order
+        while len(rows) > MAX_TODAY:   # a full day: finished events make room first
+            gone = next((i for i, r in enumerate(rows) if r["past"]), None)
+            if gone is None:
+                break
+            del rows[gone]
+        return rows[:MAX_TODAY]
 
     async def _read_calendar(self) -> None:
         from amrit.connectors import google as gg
@@ -318,6 +358,6 @@ class Deck:
             if not await asyncio.to_thread(gg.is_connected):
                 self._calendar = []
                 return
-            self._calendar = await self.d.hub.calendar(1)
+            self._calendar = await self.d.hub.calendar_day()
         except ConnectorError:
             pass   # already logged by the hub; try again in ten minutes

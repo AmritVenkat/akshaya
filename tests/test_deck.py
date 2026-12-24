@@ -113,8 +113,8 @@ def test_deck_state_shape_and_calendar_is_asked_once(monkeypatch):
     start = datetime.now().astimezone() + timedelta(minutes=48, seconds=30)
     asked = []
 
-    async def calendar(days=7, emit=None, force=False):
-        asked.append(days)
+    async def calendar(emit=None):
+        asked.append(1)
         return [{"summary": "All day", "start": "2000-01-01", "all_day": True},
                 {"summary": "Past", "start": "2000-01-01T10:00:00+00:00", "all_day": False},
                 {"summary": "Standup", "start": start.isoformat(), "all_day": False}]
@@ -122,14 +122,15 @@ def test_deck_state_shape_and_calendar_is_asked_once(monkeypatch):
     monkeypatch.setattr("amrit.connectors.google.is_connected", lambda: True)
 
     async def fn(d):
-        d.hub.calendar = calendar
+        d.hub.calendar_day = calendar
         d.log.emit("system", "focus started: Study (25m)")
         d.log.emit("system", "phone app: robot_state", trigger="app")
         await client.call("deck_state")
         await asyncio.sleep(0.2)
         msg = await client.call("deck_state")
         assert set(msg) == {"type", "time", "date", "cpu", "ram", "battery", "timer", "pending",
-                            "next_event", "privacy", "screen_view", "activity"}
+                            "next_event", "today", "claude", "privacy", "screen_view",
+                            "activity"}
         assert msg["type"] == "deck_state" and isinstance(msg["cpu"], int)
         assert set(msg["ram"]) == {"used_gb", "total_gb", "pct"}
         assert msg["next_event"] == {"title": "Standup", "start": f"{start:%H:%M}", "in_min": 48}
@@ -150,7 +151,7 @@ def test_deck_state_without_google(monkeypatch):
         async def calendar(*a, **k):
             raise AssertionError("no call without Google")
 
-        d.hub.calendar = calendar
+        d.hub.calendar_day = calendar
         await client.call("deck_state")
         await asyncio.sleep(0.2)
         assert (await client.call("deck_state"))["next_event"] is None

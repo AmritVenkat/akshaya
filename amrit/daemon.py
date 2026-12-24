@@ -74,6 +74,7 @@ class Daemon:
         self.agent.morning = self.morning
         self.agent.about = self.about_state
         self.agent.act = self.chat_action
+        self.agent.claude_status = lambda: self.claude.summary()
         self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
         self._timer_task: asyncio.Task | None = None
@@ -91,6 +92,7 @@ class Daemon:
         self._stop = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._agent_gate = agent_bridge.PushGate()
+        self.claude = agent_bridge.SessionTracker()      # what each Claude Code session does
         self.remote = RemoteLink(self, _owner_only)     # the phone app's link
         self.deck = Deck(self)                           # the phone's control deck
         self.voice = VoiceService(                       # push-to-talk for the desktop robot
@@ -788,6 +790,12 @@ class Daemon:
                      f"{self.cfg.whisper_model} on this laptop; spoken answers "
                      f"{'on' if self.cfg.voice_speak else 'off'})"
                      if self.cfg.voice_enabled else "Voice: off ([voice] enabled = false)")
+        claude = self.claude.view()
+        lines.append("Claude Code: hooks " + ("connected" if claude["hooks"] else
+                     "not connected (amrit hook install)")
+                     + f"; {len(claude['sessions'])} sessions, {claude['today']['turns']} turns today")
+        if claude["sessions"]:
+            lines.append(self.claude.summary())
         v = self.vault.status()
         lines.append("Vault: " + ("not set up" if not v["set_up"] else
                                   "unlocked" if v["unlocked"] else "locked"))
@@ -1551,7 +1559,14 @@ class Daemon:
         if not self.cfg.agents_enabled:
             await send({"type": "ok", "recorded": False})
             return
-        ev = self.log.emit("agent_hook", p["message"] or p["event"], source=p["source"],
+        self.claude.apply(p)
+        summary = p["message"] or p["event"]
+        verb = {"UserPromptSubmit": "started working", "SessionStart": "opened a session",
+                "SessionEnd": "closed a session"}.get(p["event"])
+        if verb:
+            summary = (f"{agent_bridge.SOURCES.get(p['source'], 'Coding agent')} {verb}"
+                       + (f" in {p['project']}" if p["project"] else ""))
+        ev = self.log.emit("agent_hook", summary, source=p["source"],
                            event=p["event"], project=p["project"], session=p["session"])
         if self._agent_gate.allow(
                 p["event"], p["session"],
@@ -1561,6 +1576,30 @@ class Daemon:
             # in the background: the hook must not wait for ntfy
             self._spawn(self._notify(redact(humanize(ev)), trigger="system"))
         await send({"type": "ok", "recorded": True})
+
+    async def _m_hook_install(self, params, send, reader) -> None:
+        """`amrit hook install`: a card to add Amrit's hooks to Claude Code's settings.
+        Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
+        try:
+            add = agent_bridge.missing_hooks()
+        except (ValueError, OSError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        if not add:
+            await send({"type": "ok", "message": "Claude Code already has Amrit's hooks."})
+            return
+        card = next((c for c in self.approvals.list("pending", 200)
+                     if c["kind"] == "claude_hooks"), None)
+        if card is None:
+            title = "Add Amrit's hooks to Claude Code settings"
+            cid = self.approvals.add("claude_hooks", title, {
+                "events": add, "command": agent_bridge.hook_command(),
+                "exists": agent_bridge.claude_settings_path().exists()})
+            self.log.emit("approval_requested", f'"{title}" → waiting for your yes/no',
+                          card_id=cid)
+            card = self.approvals.get(cid)
+        await send({"type": "ok", "card": card["id"], "plan": actions.plan(card),
+                    "message": f"Card #{card['id']} is in your inbox."})
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

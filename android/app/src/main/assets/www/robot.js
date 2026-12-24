@@ -1,15 +1,15 @@
-// Amrit's mascot, the upside-down web-slinger. Drawing code copied from the desktop canvas
-// port (git 6c69b17:amrit/robot/ui/robot.js); only the wrapper at the end is new.
+// Amrit's mascot, an upside-down robot on a web line. Drawing code from the desktop canvas
+// port (git 6c69b17:amrit/robot/ui/robot.js); the phone has its own helmet, visor and scarf.
 "use strict";
 (() => {
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---- palette and poses (same values as face.py) --------------------------------------
 
-const CYAN = "#7FE7FF", BOLT = "#FFFFFF", VOLT = "#B38CFF", GOLD = "#FFC94D";
-const CRIMSON = "#FF3D5E", SILK = "#F4F6FF", INKC = [14, 8, 16];
+const CYAN = "#4FA3FF", BOLT = "#FFFFFF", VOLT = "#B38CFF", GOLD = "#FFC94D";
+const CRIMSON = "#E62A3B", SILK = "#F4F6FF", INKC = [14, 8, 16];
 const GLOW = {
-  idle: "#FF4D6A", listening: "#FF9BAE", thinking: VOLT, working: "#FF4D6A",
+  idle: "#4FA3FF", listening: "#A8D0FF", thinking: VOLT, working: "#4FA3FF",
   needs_you: GOLD, happy: "#FFFFFF", worried: "#FF9A3D", asleep: "#5B6683",
 };
 const POSE = {
@@ -227,8 +227,8 @@ class Face {
   trimSuit() {
     const d = this.offline ? 0.55 : 1;
     return {
-      red: [216 * d, 34 * d, 54 * d], hi: [255 * d, 96 * d, 110 * d], dark: [50 * d, 54 * d, 70 * d],
-      line: rgba([96 * d, 10 * d, 24 * d], 190 / 255),
+      red: [230 * d, 42 * d, 59 * d], hi: [255 * d, 100 * d, 112 * d], dark: [44 * d, 52 * d, 86 * d],
+      gold: [255 * d, 200 * d, 61 * d],
     };
   }
 
@@ -278,7 +278,7 @@ class Face {
   }
 
   hero(c, oy, rest) {
-    const sp = this.sp, { red, hi, dark, line: seam } = this.trimSuit();
+    const sp = this.sp, { red, hi, dark, gold } = this.trimSuit();
     const spread = Math.max(-0.2, sp.wing.value), sq = sp.squash.value * 0.03;
     const kick = reduced || this.mood !== "working" || this.offline ? 0 : Math.sin(this.t * 7);
     const grip = [60, 46 + oy];
@@ -308,10 +308,8 @@ class Face {
       c.closePath();
       c.fillStyle = rgba(red); c.fill();
       pen(c, rgba(INKC), 1.4); c.stroke();
-      pen(c, seam, 0.7, "butt");
-      line(c, [knee[0] * 0.8 + ankle[0] * 0.2, knee[1] * 0.8 + ankle[1] * 0.2], [(knee[0] + ankle[0]) / 2, (knee[1] + ankle[1]) / 2]);
-      pen(c, rgba(INKC), 1.2, "butt");
-      line(c, [knee[0] - side * 0.5, knee[1] - 4.5], [knee[0] + side * 2.5, knee[1] + 3.5]);
+      c.fillStyle = rgba(gold); ell(c, knee[0], knee[1], 3.4, 3.4); c.fill();   // knee joint
+      pen(c, rgba(INKC), 1.2); c.stroke();
     }
 
     const shL = [46, 80], shR = [74, 80], elL = [38 + 4 * rest, 62];   // gripping arm
@@ -329,21 +327,18 @@ class Face {
     tg.addColorStop(0, rgba(hi)); tg.addColorStop(0.5, rgba(red)); tg.addColorStop(1, rgba(red.map((x) => x * 0.6)));
     torso(); c.fillStyle = tg; c.fill(); pen(c, rgba(INKC), 1.6); c.stroke();
     c.save(); torso(); c.clip();
-    c.fillStyle = rgba(dark);
-    for (const side of [-1, 1]) {
-      poly(c, [[60 + side * 8.5, 56], [60 + side * 22, 56], [60 + side * 22, 90], [60 + side * 17.5, 90], [60 + side * 14, 72]], true);
-      c.fill();
-    }
-    pen(c, seam, 0.6, "butt");
-    for (let k = -3; k <= 3; k++) line(c, [60, 74], [60 + k * 6, 56]);
-    for (const r of [6, 11]) { ell(c, 60, 74, r * 1.1, r); c.stroke(); }
-    c.fillStyle = "rgb(20,12,20)"; c.fillRect(40, 56, 40, 4);
+    c.fillStyle = rgba(dark); c.fillRect(40, 56, 40, 7);              // belt
+    c.fillStyle = rgba(gold); c.fillRect(40, 62, 40, 2.2);
     c.restore();
-    const hexa = [];                                  // chest emblem: silver hex, three strands
-    for (let i = 0; i < 6; i++) hexa.push([60 + 4.2 * Math.cos(rad(60 * i + 30)), 75 + 4.2 * Math.sin(rad(60 * i + 30))]);
-    poly(c, hexa, true); pen(c, "rgb(16,10,18)", 2.4); c.stroke();
-    pen(c, this.offline ? "rgb(150,150,160)" : rgba(SILK, 0.95), 1.1, "butt"); c.stroke();
-    for (const i of [0, 2, 4]) line(c, [60, 75], hexa[i]);
+    const hexa = [];                                  // chest core: a gold hex lamp
+    for (let i = 0; i < 6; i++) hexa.push([60 + 5 * Math.cos(rad(60 * i + 30)), 73 + 5 * Math.sin(rad(60 * i + 30))]);
+    poly(c, hexa, true); c.fillStyle = rgba(gold); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
+    c.fillStyle = this.offline ? "rgb(150,150,160)" : "#FFFFFF"; ell(c, 60, 73, 1.8, 1.8); c.fill();
+
+    // a gold scarf, hanging the way gravity takes it
+    const flap = reduced || this.offline ? 0 : 2.5 * Math.sin(this.t * 2.2);
+    poly(c, [[47, 79], [33, 87], [16 + flap, 91], [26 + flap, 95], [18 + flap, 104], [37, 98], [55, 84]], true);
+    c.fillStyle = rgba(gold); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
 
     const [el, hand] = this.freeHand();               // free arm, fingers spread
     this.limb(c, [shR, el, hand], 6.4, red);
@@ -362,58 +357,53 @@ class Face {
   }
 
   head(c, ctr) {
-    const { red, hi, line: seam } = this.trimSuit();
+    const { red, hi, dark, gold } = this.trimSuit();
     c.save(); c.translate(ctr[0], ctr[1]); c.rotate(rad(180 + 0.4 * this.sway()));
-    const mask = () => {
-      c.beginPath(); c.moveTo(0, -17);
-      c.bezierCurveTo(13, -17, 17, -6, 15, 3); c.bezierCurveTo(13, 12, 6, 17, 0, 17);
-      c.bezierCurveTo(-6, 17, -13, 12, -15, 3); c.bezierCurveTo(-17, -6, -13, -17, 0, -17);
-      c.closePath();
-    };
-    const g = c.createRadialGradient(-5, -8, 0, -5, -8, 26);
+    pen(c, rgba(INKC), 3.6); line(c, [0, -15], [0, -23]);             // antenna
+    pen(c, rgba(dark), 1.6); line(c, [0, -15], [0, -23]);
+    c.fillStyle = rgba(gold); ell(c, 0, -24, 3, 3); c.fill(); pen(c, rgba(INKC), 1.2); c.stroke();
+    for (const side of [-1, 1]) {                                     // ear pods
+      c.beginPath(); c.roundRect(side * 17.5 - 3.5, -7, 7, 13, 3);
+      c.fillStyle = rgba(dark); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
+    }
+    const helmet = () => { c.beginPath(); c.roundRect(-17, -16, 34, 32, 12); };
+    const g = c.createRadialGradient(-6, -9, 0, -6, -9, 30);
     g.addColorStop(0, rgba(hi)); g.addColorStop(0.55, rgba(red)); g.addColorStop(1, rgba(red.map((x) => x * 0.55)));
-    mask(); c.fillStyle = g; c.fill(); pen(c, rgba(INKC), 1.8); c.stroke();
-    c.save(); mask(); c.clip();
-    pen(c, seam, 0.6, "butt");
-    for (let k = 0; k < 12; k++) line(c, [0, 3], [24 * Math.cos(TAU * k / 12), 3 + 24 * Math.sin(TAU * k / 12)]);
-    for (const r of [5, 10, 15]) { ell(c, 0, 3, r, r * 1.05); c.stroke(); }
-    c.restore();
-    c.fillStyle = `rgba(255,255,255,${this.offline ? 10 / 255 : 26 / 255})`;
-    ell(c, -4, -11.5, 6, 3.5); c.fill();
-    this.eyes(c, 0, -2.5);
+    helmet(); c.fillStyle = g; c.fill(); pen(c, rgba(INKC), 1.8); c.stroke();
+    c.beginPath(); c.roundRect(-14, -9, 28, 15, 7);                    // visor
+    c.fillStyle = "rgb(9,13,30)"; c.fill(); pen(c, rgba(gold), 1.3); c.stroke();
+    pen(c, "rgba(255,255,255,.5)", 1.2); line(c, [-4, 11], [4, 11]);  // mouth grille
+    c.fillStyle = `rgba(255,255,255,${this.offline ? 10 / 255 : 40 / 255})`;
+    ell(c, -6, -12.5, 6, 2.2); c.fill();
+    this.eyes(c, 0, -1.5);
     c.restore();
   }
 
   eyes(c, cx, cy) {
-    const sp = this.sp, open = Math.max(0, sp.eye.value * (1 - this.blink)), ew = 10.5 * sp.eye_w.value;
-    const lx = -sp.look_x.value * 1.6, ly = sp.look_y.value * 1.2;      // face is upside down
+    const sp = this.sp, open = Math.max(0, sp.eye.value * (1 - this.blink)), ew = 6.2 * sp.eye_w.value;
+    const lx = -sp.look_x.value * 2, ly = sp.look_y.value * 1.2;        // face is upside down
     const flare = this.t - this.flareT < 0.6;
-    const col = this.offline ? [110, 120, 150] : flare ? hex(BOLT) : this.glow;
+    const col = rgba(this.offline ? [110, 120, 150] : flare ? BOLT : this.glow);
     const tilt = sp.tilt.value, guard = sp.guard.value, glint = this.t < this.sparkUntil;
     for (const side of [-1, 1]) {
       c.save();
-      c.translate(cx + side * 6.8, cy);
-      c.rotate(rad(side * (-22 + tilt * 0.8 + 10 * guard)));
+      c.translate(cx + side * 6.4 + lx * 0.7, cy + ly);
+      c.rotate(rad(side * (tilt * 0.8 + 10 * guard)));
       if (this.mood === "happy") {
-        const arc = () => { c.beginPath(); c.moveTo(-5, 2); c.quadraticCurveTo(0, -4.5, 5, 2); };
-        arc(); pen(c, rgba(INKC), 4.2); c.stroke();
-        arc(); pen(c, "#FFFFFF", 2); c.stroke();
+        c.beginPath(); c.moveTo(-3.5, 1.5); c.quadraticCurveTo(0, -3.5, 3.5, 1.5);
+        pen(c, "#FFFFFF", 2); c.stroke();
       } else if (open < 0.12) {
-        pen(c, rgba(INKC), 3.2); line(c, [-5, 0.5], [5, 0.5]);
-        pen(c, rgba(col, 0.8), 1.2); line(c, [-4.5, 0.5], [4.5, 0.5]);
-      } else {
-        const h = 8.4 * open;
-        ell(c, 0, 0, ew / 2 + 1, h / 2 + 1); c.fillStyle = "rgb(10,6,12)"; c.fill();
-        pen(c, "rgb(10,6,12)", 2.2); c.stroke();
-        const lg = c.createRadialGradient(lx, ly, 0, lx, ly, ew * 0.62);
-        lg.addColorStop(0, "#FFFFFF"); lg.addColorStop(0.5, rgba(mix([255, 255, 255], col, 0.35))); lg.addColorStop(1, rgba(col));
-        ell(c, 0, 0, ew / 2, h / 2); c.fillStyle = lg; c.fill();
+        pen(c, col, 1.5); line(c, [-3, 0], [3, 0]);
+      } else {                                                          // round LED lamps
+        ell(c, 0, 0, ew / 2 + 1.2, 3.6 * open + 1.2); c.fillStyle = col; c.globalAlpha = 0.3; c.fill();
+        c.globalAlpha = 1; ell(c, 0, 0, ew / 2, 3.6 * open); c.fill();
+        c.fillStyle = "#FFFFFF"; ell(c, -1, -1 * open, 1.1, 1.1 * open); c.fill();
       }
       if (glint && side > 0) {
-        const k = 1 - Math.abs((this.sparkUntil - this.t) / 0.22 * 2 - 1), gx = ew / 2 - 1, gy = -4;
+        const k = 1 - Math.abs((this.sparkUntil - this.t) / 0.22 * 2 - 1);
         pen(c, rgba("#FFFFFF", k), 1);
-        line(c, [gx - 3.5 * k, gy], [gx + 3.5 * k, gy]);
-        line(c, [gx, gy - 3.5 * k], [gx, gy + 3.5 * k]);
+        line(c, [3 - 3.5 * k, -3], [3 + 3.5 * k, -3]);
+        line(c, [3, -3 - 3.5 * k], [3, -3 + 3.5 * k]);
       }
       c.restore();
     }

@@ -1,7 +1,7 @@
 // Control deck: action buttons plus the Slides, Side display and Screen modes.
 // Laptop text goes in with textContent only.
 "use strict";
-window.AmritDeck = ({ N, $, el, button, ask, has, explain, load, save, gate, up, since, asleep }) => {
+window.AmritDeck = ({ N, $, el, button, ask, has, explain, load, save, gate, SPIN, up, since, asleep }) => {
 const ICONS = {   // static markup, never laptop data
   play_pause: '<path d="M4 5l9 7-9 7zM17 5v14M21 5v14"/>',
   prev_track: '<path d="M19 5l-10 7 10 7zM5 5v14"/>',
@@ -151,7 +151,8 @@ function onKey(k) {
 // ---- side display ----------------------------------------------------------------------
 
 let state = null, stateAt = 0, clockOffset = 0;
-const totals = {};   // timer label -> longest remaining seen, for the ring
+let needing = new Map();   // project -> sessions waiting for an OK when last seen
+let drawn = {};            // what each list shows, so animations are not restarted needlessly
 
 function showTools() {
   $("sidetools").hidden = false;
@@ -168,57 +169,145 @@ function setLandscape(on) {
 
 const minutesNow = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const two = (n) => String(n).padStart(2, "0");
+const span = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
+const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+// A saved day is not today: its events must not be shown as today's.
+const sameDay = () => new Date(stateAt).toDateString() === new Date().toDateString();
 
 // Clock and countdowns run on the phone between refreshes, anchored to the laptop's values.
 function tick() {
   const m = ((minutesNow() + clockOffset) % 1440 + 1440) % 1440;
   $("clock").textContent = `${two(Math.floor(m / 60))}:${two(m % 60)}`;
-  if (!state) return;
-  const passed = (Date.now() - stateAt) / 1000;
-  const t = state.timer;
-  const left = t ? Math.max(0, Math.round(t.remaining_s - passed)) : 0;
-  let total = 0;
-  if (t) total = totals[t.label] = Math.max(totals[t.label] || 0, t.remaining_s, t.focus ? 25 * 60 : 1);
-  $("arc").style.strokeDashoffset = String(t ? 100 - 100 * left / total : 100);
-  $("arc").style.opacity = left ? "1" : "0";
-  $("timerleft").textContent = t ? `${Math.floor(left / 60)}:${two(left % 60)}` : "—";
-  $("timerlabel").textContent = t ? t.label || (t.focus ? "Focus" : "Timer") : "No timer";
-  const ev = state.next_event;
-  $("eventtitle").textContent = ev ? ev.title : "Nothing coming up";
-  const inMin = ev ? Math.ceil(ev.in_min - passed / 60) : 0;
-  const soon = inMin <= 0 ? "now" : inMin < 60 ? `in ${inMin} min` : `in ${Math.floor(inMin / 60)} h ${inMin % 60} min`;
-  $("eventwhen").textContent = ev ? `${ev.start} · ${soon}` : "";
+  if (state) paintNext();
+}
+
+function paintNext() {
+  const passed = Math.floor((Date.now() - stateAt) / 60000);
+  const today = sameDay() ? list(state.today) : [];
+  const now = today.find((e) => e.now);
+  const ev = sameDay() ? state.next_event : null;
+  const inMin = ev ? Math.max(0, Number(ev.in_min) - passed) || 0 : 0;
+  const soon = ev ? (inMin ? `in ${span(inMin)}` : "starting now") : "";
+  $("nextcard").classList.toggle("running", !!now);
+  $("eventkind").textContent = now ? "Happening now" : "Next up";
+  $("eventtitle").textContent = now ? `Now: ${now.title}` : ev ? ev.title : "Nothing coming up";
+  $("eventwhen").textContent = now ? (now.end ? `${now.start} – ${now.end}` : now.start)
+    : ev ? `${ev.start} · ${soon}` : "";
+  $("eventthen").textContent = now && ev ? `Then ${ev.title} · ${soon}` : "";
+}
+
+/** Rebuilds a list only when what it shows has changed. */
+function redraw(id, data, build) {
+  const sig = JSON.stringify(data);
+  if (drawn[id] === sig) return;
+  drawn[id] = sig;
+  $(id).replaceChildren(...build());
+}
+
+function paintToday() {
+  const has_ = Array.isArray(state.today) && sameDay();
+  $("todaycard").hidden = !has_;
+  if (!has_) return;
+  const items = list(state.today);
+  redraw("todaylist", items.map((e) => [e.title, e.start, e.now, e.past]), () => {
+    if (!items.length) return [el("li", "muted", "No events today.")];
+    return items.map((e) => {
+      const li = el("li", e.now ? "now" : e.past ? "past" : "");
+      li.append(el("b", "", e.start), el("span", "", e.title));
+      return li;
+    });
+  });
+  const cur = $("todaylist").querySelector(".now") || $("todaylist").querySelector("li:not(.past)");
+  if (cur) $("todaylist").scrollTop = Math.max(0, cur.offsetTop - $("todaylist").offsetTop - cur.offsetHeight);
+}
+
+const STATES = { working: "Working", needs_you: "Needs your OK", finished: "Finished", idle: "Idle" };
+
+function sessionRow(s) {
+  const kind = STATES[s.state] ? s.state : "idle";
+  const row = el("div", "session " + kind);
+  const head = el("div", "row");
+  const chip = el("span", "chip " + kind);
+  if (kind === "working") chip.innerHTML = SPIN;
+  const age = s.since > 0 ? `${span(s.since)} ago` : "just now";
+  chip.append(kind === "finished" ? `Finished ${age}` : STATES[kind]);
+  head.append(el("strong", "", s.project || "session"), chip);
+  row.append(head);
+  if (kind === "needs_you" && s.message) row.append(el("p", "msgline", s.message));
+  return row;
+}
+
+const sessions = () => {
+  const passed = Math.floor((Date.now() - stateAt) / 60000);
+  return list(state.claude && state.claude.sessions).map((s) =>
+    ({ project: String(s.project || ""), state: s.state, message: s.message || "", since: (Number(s.since_min) || 0) + passed }));
+};
+
+function footText(c) {
+  if (!c.hooks) return "";
+  const t = c.today || {};
+  return `Today: ${Number(t.turns) || 0} turn${t.turns === 1 ? "" : "s"} · ${Number(t.work_min) || 0} min of Claude work`;
+}
+
+function claudeRows(c, rows) {
+  if (!c.hooks) {
+    const p = el("p", "muted", "Claude Code isn't connected yet — on the laptop run: ");
+    p.append(el("code", "", "amrit hook install"));
+    return [p];
+  }
+  return rows.length ? rows.map(sessionRow) : [el("p", "muted", "No sessions in the last 12 hours.")];
+}
+
+function paintClaude() {
+  const c = state.claude && typeof state.claude === "object" ? state.claude : null;
+  $("claudecard").hidden = $("claudehome").hidden = !c;
+  if (!c) return;
+  const all = sessions();
+  redraw("clrows", [c.hooks, all], () => claudeRows(c, all));
+  redraw("chrows", [c.hooks, all.slice(0, 2)], () => claudeRows(c, all.slice(0, 2)));
+  $("clfoot").textContent = $("chfoot").textContent = footText(c);
+  const waiting = all.some((s) => s.state === "needs_you");
+  $("claudehome").classList.toggle("alert", waiting);
+  $("claudecard").classList.toggle("alert", waiting);
+}
+
+// One buzz when a session starts waiting for an OK; none while it keeps waiting.
+function buzz(c) {
+  const seen = new Map();
+  for (const s of list(c && c.sessions)) {
+    if (s.state === "needs_you") seen.set(s.project, (seen.get(s.project) || 0) + 1);
+  }
+  if ([...seen].some(([project, n]) => n > (needing.get(project) || 0))) N.vibrate(60);
+  needing = seen;
 }
 
 function meter(label, pct, text) {
   const row = el("div", "meter");
   const bar = el("div", "bar"), fill = el("i");
-  fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + "%";
   bar.append(fill);
   row.append(el("span", "muted", label), bar, el("span", "", text));
+  setMeter(row, label, pct, text);
   return row;
+}
+function setMeter(row, label, pct, text) {
+  const [name, bar, value] = row.children;
+  name.textContent = label;
+  bar.firstChild.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + "%";
+  value.textContent = text;
 }
 
 let bars = null;
 function paintMeters(s) {
   const b = s.battery, ram = s.ram || {};
   const rows = [
-    ["CPU", s.cpu, `${s.cpu}%`],
-    ["RAM", ram.pct, `${ram.used_gb} / ${ram.total_gb} GB`],
-    [b && b.charging ? "Charging" : "Battery", b ? b.pct : 0, b ? `${b.pct}%` : "none"],
+    ["CPU", s.cpu, s.cpu == null ? "–" : `${s.cpu}%`],
+    ["RAM", ram.pct, ram.pct == null ? "–" : `${ram.pct}%`],
+    [b && b.charging ? "CHG" : "BAT", b ? b.pct : 0, b ? `${b.pct}%` : "none"],
   ];
   if (!bars) {
     bars = rows.map((r) => meter(...r));
     $("meters").replaceChildren(...bars);
-    return;
-  }
-  // Update in place so the bars can animate.
-  rows.forEach(([label, pct, text], i) => {
-    const [name, bar, value] = bars[i].children;
-    name.textContent = label;
-    bar.firstChild.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + "%";
-    value.textContent = text;
-  });
+  } else rows.forEach((r, i) => setMeter(bars[i], ...r));   // in place, so the bars animate
 }
 
 // live: fresh from the laptop. A saved one is older: it must not move the phone's clock.
@@ -227,13 +316,14 @@ function paintState(s, at = Date.now(), live = true) {
   stateAt = at;
   const [h, m] = String(s.time).split(":").map(Number);
   if (live && Number.isFinite(h) && Number.isFinite(m)) clockOffset = h * 60 + m - minutesNow();
-  const sameDay = new Date(at).toDateString() === new Date().toDateString();
-  $("date").textContent = live || sameDay ? s.date || "" : "";
+  $("date").textContent = live || sameDay() ? s.date || "" : "";
   $("waiting").textContent = `${s.pending || 0} card${s.pending === 1 ? "" : "s"} waiting`;
   $("waiting").className = s.pending ? "some" : "";
   $("sideprivacy").hidden = !s.privacy;
-  $("activity").textContent = s.activity || "";
+  if (live) buzz(s.claude);
   paintMeters(s);
+  paintToday();
+  paintClaude();
   tick();
 }
 
@@ -250,17 +340,23 @@ async function getState() {
   return s;
 }
 
-// Keeps a copy for the side display, so it has something to show when the laptop is away.
+// For Home's Claude Code card, and so the side display has a copy when the laptop is away.
 async function refresh() {
-  if (!has("deck_state") || mode === "side") return;
-  try { await getState(); } catch { /* the banner says why */ }
+  if (!up() || !has("deck_state") || mode === "side") return;
+  const at = since();
+  try {
+    const s = await getState();
+    if (at === since() && mode !== "side") paintState(s);
+  } catch { /* the banner says why */ }
 }
 
 function reset() {
   state = bars = null;
-  $("meters").replaceChildren();
-  for (const id of ["date", "waiting", "eventtitle", "eventwhen", "activity", "timerleft", "timerlabel", "sidestate"]) $(id).textContent = "";
-  $("sideprivacy").hidden = true;
+  needing = new Map();
+  drawn = {};
+  for (const id of ["meters", "todaylist", "clrows", "chrows"]) $(id).replaceChildren();
+  for (const id of ["date", "waiting", "eventtitle", "eventwhen", "eventthen", "sidestate", "clfoot", "chfoot"]) $(id).textContent = "";
+  for (const id of ["sideprivacy", "todaycard", "claudecard", "claudehome"]) $(id).hidden = true;
 }
 
 async function pollState(mine) {
@@ -301,7 +397,7 @@ function resetScreen() {
   applyZoom();
   $("frame").removeAttribute("src");
   $("frame").hidden = $("screenoff").hidden = true;
-  $("screenstate").textContent = "Connecting…";
+  $("screenstate").innerHTML = SPIN + "Connecting…";
 }
 
 async function pollFrame(mine) {
@@ -392,5 +488,5 @@ $("rotate").onclick = () => { setLandscape(!landscape); showTools(); };
 $("side").addEventListener("click", showTools);
 for (const b of document.querySelectorAll("[data-exit]")) b.addEventListener("click", (e) => { e.stopPropagation(); exitMode(); });
 
-return { show, exitMode, pause, resume, onKey, refresh, reset, toast };
+return { show, exitMode, pause, resume, onKey, refresh, restore: showSaved, reset, toast };
 };

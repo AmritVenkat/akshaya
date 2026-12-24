@@ -421,9 +421,29 @@ def hook_setup() -> int:
     # plain print: rich would wrap long lines and break the JSON
     print(agent_bridge.settings_snippet())
     print(f'\nMerge this "hooks" block into {Path.home() / ".claude" / "settings.json"} '
-          f"yourself ({bot_name()} does not edit it).")
+          f"yourself, or run `amrit hook install` (a Yes/No card does it).")
     if os.name == "nt" and not shim.exists():
         console.print("[yellow]![/] That shim doesn't exist yet. Run: [bold]amrit init[/]")
+    return 0
+
+
+def hook_install() -> int:
+    try:
+        msg = asyncio.run(client.call("hook_install", {}))
+    except client.DaemonNotRunning as e:
+        console.print(f"[red]✖[/] {e}")
+        return 1
+    if msg.get("type") == "error":
+        print(f"✖ {msg['message']}")
+        return 1
+    print(msg["message"])
+    if msg.get("card"):
+        print("On Yes:")
+        for line in msg["plan"]:
+            print(f"  - {line}")
+        print(f"Answer: amrit inbox yes {msg['card']}")
+        if os.name == "nt" and not (config.home() / "bin" / "amrit.cmd").exists():
+            console.print("[yellow]![/] The hook's shim doesn't exist yet. Run: [bold]amrit init[/]")
     return 0
 
 
@@ -1048,7 +1068,9 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--since", default="today")
 
     h = sub.add_parser("hook", help="coding agent bridge: reads a Claude Code hook from stdin")
-    h.add_argument("action", nargs="?", choices=["setup"], help="print the settings.json snippet")
+    h.add_argument("action", nargs="?", choices=["setup", "install"],
+                   help="setup = print the settings.json snippet; "
+                        "install = make a card that adds it for you")
 
     ph = sub.add_parser("phone", help="your phone: the Android app and the Telegram bot")
     ph.add_argument("action", nargs="?", default="status",
@@ -1075,6 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
     args = build_parser().parse_args(argv)
     if args.cmd == "hook":
+        if args.action == "install":
+            return hook_install()
         return hook_setup() if args.action == "setup" else agent_bridge.run_hook()
     if args.cmd == "init":
         return init_cmd()

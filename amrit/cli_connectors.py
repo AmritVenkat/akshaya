@@ -331,7 +331,7 @@ def _rpc(method: str, params: dict):
 
 def _show_card(c: dict) -> None:
     p = c["payload"]
-    kind_icon = {"hackathon": "🏆", "task": "✅", "event": "📅", "draft": "✉️", "save_recipe": "🔁"}.get(c["kind"], "📋")
+    kind_icon = {"hackathon": "🏆", "task": "✅", "event": "📅", "draft": "✉️", "save_recipe": "🔁", "claude_hooks": "🔌"}.get(c["kind"], "📋")
     score = f"  [dim]fit {c['score']:.0f}/10[/]" if c["kind"] == "hackathon" else ""
     console.print(f"\n{kind_icon} [bold]#{c['id']} {escape(str(c['title']))}[/]{score}")
     for label, key in (("deadline", "deadline"), ("due", "due"), ("theme", "theme"),

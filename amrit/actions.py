@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from amrit.naming import bot_name
-from amrit import organize, recipes
+from amrit import agent_bridge, organize, recipes
 from amrit.connectors import google as gg
 
 Emit = Callable[..., Awaitable[None]]
@@ -60,6 +60,14 @@ def plan(card: dict) -> list[str]:
     if kind == recipes.KIND:
         return [f"Save it as recipe \"{p['name']}\" in ~/.amrit/recipes.json",
                 f"It will run: {p['prompt']}"]
+    if kind == "claude_hooks":
+        file = "~/.claude/settings.json"
+        steps = [f"Change {file}" if p.get("exists") else f"Create {file}"]
+        steps += [f"Add a {e} hook that runs: {p['command']}" for e in p["events"]]
+        steps.append("Everything already in the file stays"
+                     + (f"; a copy is saved as settings.json{agent_bridge.BACKUP_SUFFIX}"
+                        if p.get("exists") else ""))
+        return steps
     return [f"unknown card kind {kind}"]
 
 
@@ -139,6 +147,16 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
         if rec:
             done[-1] = f"saved recipe {rec['name']} (run it: amrit recipe run {rec['name']})"
             await emit("file_write", f"recipes: saved {rec['name']}", path=str(recipes.path()))
+    elif kind == "claude_hooks":
+        # path and command are worked out here, never taken from the card
+        added = await step("claude.hooks", agent_bridge.install_hooks)
+        if added:
+            done[-1] = (f"added Claude Code hooks: {', '.join(added)} "
+                        "(restart any open Claude Code session)")
+            await emit("file_write", "claude: added Amrit's hooks to settings.json",
+                       path=str(agent_bridge.claude_settings_path()))
+        elif added == []:
+            done[-1] = "Claude Code already had Amrit's hooks: nothing changed"
     else:
         failed.append(f"unknown kind {kind}")
 

@@ -58,8 +58,9 @@ focus, open window; sleep needs a 1 s hold). Settings moved to the button on Hom
 full-screen modes, left with **Exit** or Back:
 
 - **Slides**: Prev / Next halves. Volume up is next, volume down is previous.
-- **Side display**: clock, focus timer, cards, next event, CPU / RAM / battery. Tap for Exit and
-  the landscape lock. The screen stays awake.
+- **Side display**: clock, the next or running event, today's events, the Claude Code panel
+  (buzzes once when a session needs your OK), cards, CPU / RAM / battery. Tap for Exit and the
+  landscape lock. The screen stays awake. Home shows a small Claude Code card too.
 - **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Turn it on
   at the laptop first: `amrit deck screen on`.
 

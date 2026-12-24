@@ -299,10 +299,12 @@ def create_draft(to: str, subject: str, body: str) -> str:
 
 # ---- Calendar ----------------------------------------------------------------
 
-def calendar_upcoming(days: int = 7, max_results: int = 25) -> list[dict]:
+def calendar_upcoming(days: int = 7, max_results: int = 25,
+                      since: datetime | None = None) -> list[dict]:
+    """Events that end after `since` (default now) and start before now + `days`."""
     now = datetime.now(timezone.utc)
     items = _svc("calendar", "v3").events().list(
-        calendarId="primary", timeMin=now.isoformat(),
+        calendarId="primary", timeMin=(since or now).isoformat(),
         timeMax=(now + timedelta(days=days)).isoformat(), singleEvents=True,
         orderBy="startTime", maxResults=max_results).execute().get("items", [])
     return [{
@@ -312,6 +314,12 @@ def calendar_upcoming(days: int = 7, max_results: int = 25) -> list[dict]:
         "all_day": "date" in e["start"], "location": e.get("location", ""),
         "url": e.get("htmlLink", ""),
     } for e in items]
+
+
+def calendar_day() -> list[dict]:
+    """From local midnight (so today's past events too) to 24 hours from now."""
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).astimezone()
+    return calendar_upcoming(1, 50, since=midnight)
 
 
 def create_event(summary: str, start: str, end: str | None = None, description: str = "",

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icons: the helmet as one shape, visor cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:pathData="M54,18L54,40M54,84v5" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M50,38h8a17,17 0,0 1,17 17v12a17,17 0,0 1,-17 17h-8a17,17 0,0 1,-17 -17v-12a17,17 0,0 1,17 -17zM47,55a9,9 0,0 0,0 19h14a9,9 0,0 0,0 -19z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M46.5,64.5a4,4 0,1 0,8 0a4,4 0,1 0,-8 0zM57.5,64.5a4,4 0,1 0,8 0a4,4 0,1 0,-8 0zM50,91a4,4 0,1 0,8 0a4,4 0,1 0,-8 0z" />
+</vector>

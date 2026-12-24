@@ -144,6 +144,10 @@ class Hub:
         return await self._run(f"cal:{days}", f"calendar.upcoming {days}d",
                                gg.calendar_upcoming, days, emit=emit, force=force)
 
+    async def calendar_day(self, emit: Emit | None = None) -> list[dict]:
+        """Today from midnight plus the next 24 h, for the phone's side display."""
+        return await self._run("cal:day", "calendar.today", gg.calendar_day, emit=emit)
+
     async def tasks(self, emit: Emit | None = None, force: bool = False) -> list[dict]:
         return await self._run("tasks", "tasks.list", gg.tasks_list, emit=emit, force=force)
 
