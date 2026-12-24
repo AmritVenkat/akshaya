@@ -59,6 +59,9 @@ GITHUB_INTENT = re.compile(r"\b(github|pull requests?|PRs?|CI|workflows?|issues?
 LEETCODE_INTENT = re.compile(r"\b(leet ?code|streak|dsa|next problem|practice problem)\b", re.I)
 # "inbox" alone means Amrit's card inbox, so it does not fetch Gmail
 MAIL_INTENT = re.compile(r"\b(e-?mails?|mails?|gmail|mail ?box|(e-?mail|gmail|mail) inbox)\b", re.I)
+# Amrit's own card inbox: what's waiting for the user's Yes/No
+INBOX_INTENT = re.compile(r"\b(inbox|cards?|approvals?|pending|waiting for (my )?(yes|no|ok|approval)|"
+                          r"needs? my (ok|yes|approval))\b", re.I)
 ADD_INBOX = re.compile(r"\b(add|put|save|send|move|make|create)\b.{0,50}\b(inbox|cards?)\b", re.I)
 EXTRACT_PROMPT = """List the hackathons named in <data>. Return ONLY JSON:
 [{"name": str, "url": str or null, "deadline": "YYYY-MM-DD submission deadline" or null,
@@ -444,6 +447,14 @@ class Agent:
         if BRIEF_INTENT.search(text):
             await add("brief", self.hub.brief(emit), brief_text)
             return "Live data for the user's day:\n" + "\n".join(blocks), True
+        if (self.approvals and INBOX_INTENT.search(text) and not ADD_INBOX.search(text)
+                and not MAIL_INTENT.search(text)):
+            await emit("tool_call", "inbox.list  cards waiting for your yes/no", tool="inbox.list")
+            cards = self.approvals.list("pending", 200)
+            blocks.append(f'<data source="inbox">\n{_esc(inbox_text(cards))}\n</data>')
+            await emit("tool_result", f"inbox.list ok ({len(cards)} waiting)", tool="inbox.list")
+            # a tidy-up card lists file names, so those stay on the local model
+            private = private or any(c["kind"] in ("organize", "undo_organize") for c in cards)
         if GITHUB_INTENT.search(text):
             await add("github", self.hub.github(emit), gh.summary_text)
         if LEETCODE_INTENT.search(text):
@@ -586,6 +597,26 @@ def _json_objects(raw: str) -> list[dict]:
                 except ValueError:
                     pass
     return out
+
+
+def inbox_text(cards: list[dict], limit: int = 25) -> str:
+    """Amrit's card inbox for a prompt: how many are waiting and the newest few."""
+    if not cards:
+        return "The inbox is empty: nothing is waiting for a yes or no."
+    kinds: dict[str, int] = {}
+    for c in cards:
+        kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1
+    lines = [f"{len(cards)} cards waiting for a yes or no ("
+             + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items(), key=lambda x: -x[1])) + ")."]
+    for c in cards[:limit]:
+        p = c.get("payload") or {}
+        extra = [x for x in (p.get("deadline") and f"deadline {p['deadline']}",
+                             p.get("mode"), p.get("theme")) if x]
+        lines.append(f"- #{c['id']} [{c['kind']}] {c['title']}" + (f" ({', '.join(extra)})" if extra else ""))
+    if len(cards) > limit:
+        lines.append(f"... and {len(cards) - limit} more. Open them with: amrit inbox")
+    lines.append("The user answers cards in the Inbox tab, with `amrit inbox`, or from the phone.")
+    return "\n".join(lines)
 
 
 def _h(text: str) -> str:

@@ -303,3 +303,25 @@ def test_bucket_list_becomes_one_task_card():
     assert "Private messaging app" in cards[0]["payload"]["notes"]
     assert agent_mod.PROPOSE_INTENT
     log.close()
+
+
+def test_chat_knows_the_card_inbox():
+    """'what's in my inbox' reads Amrit's own cards (not Gmail) into the prompt."""
+    cfg, log, ks, router, mem, ap, hub, model = setup({"2 cards waiting": "You have 2 cards."})
+    ap.add("hackathon", "XYZ Hack", {"deadline": "2027-01-05", "mode": "online"}, "k1", 5)
+    ap.add("save_recipe", 'Save recipe "Day Check"', {"prompt": "my day"}, "k2", 1)
+    agent = Agent(log, router, mem, hub=hub, approvals=ap)
+    out = []
+
+    async def send(m):
+        out.append(m)
+
+    asyncio.run(agent.chat([{"role": "user", "content": "what's waiting in my inbox?"}], "you", send))
+    assert out[-1]["text"] == "You have 2 cards."
+    assert any(m.get("event", {}).get("data", {}).get("tool") == "inbox.list" for m in out)
+    assert not any(m.get("event", {}).get("data", {}).get("tool") == "gmail.search" for m in out)
+    from amrit.agent import inbox_text
+    text = inbox_text(ap.list())
+    assert "#1 [hackathon] XYZ Hack (deadline 2027-01-05, online)" in text
+    assert inbox_text([]).startswith("The inbox is empty")
+    log.close()
