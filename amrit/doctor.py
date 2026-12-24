@@ -126,7 +126,7 @@ def checks() -> list[tuple[str, str, str, str]]:
         "" if on_path else "add %USERPROFILE%\\.amrit\\bin to your user PATH")
 
     for extra, mods in (("robot", ("PySide6",)), ("voice", ("faster_whisper", "sounddevice",
-                                                         "keyboard"))):
+                                                         "keyboard", "comtypes"))):
         missing = [m for m in mods if importlib.util.find_spec(m) is None]
         add(OK if not missing else WARN, extra, "installed" if not missing
             else f"missing {', '.join(missing)}", "" if not missing else

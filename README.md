@@ -279,11 +279,11 @@ random nonce matches.
 ## The robot and voice
 
 ```powershell
-pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic + hotkeys
+pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic, hotkeys, Windows voice
 amrit robot                        # Amrit appears bottom right (starts the daemon if needed)
 amrit autostart on                 # daemon + robot start when you sign in
 amrit timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keeps notifications
-amrit voice test                   # 5 s mic check: shows what Whisper heard
+amrit voice test                   # 4 s mic check: shows what Whisper heard
 ```
 
 The robot is called **Amrit** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command and folder are still `amrit`). Amrit is a masked web-slinger hanging upside down from its silk thread: boots together round the thread, knees out, one hand gripping the line and the other hanging free, in a crimson and graphite webbed suit with big lens eyes and its own hex-web emblem. Every light takes the mood colour. An original design, not any film's character. When it starts, it shoots a line of web. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Amrit, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
@@ -346,12 +346,6 @@ to 6-12 fps at rest.
 **Local only** (menu or window switch) keeps everything on this laptop: chat uses the local
 model, and the hackathon scout skips Tavily/Brave web search. The Access tab shows which.
 
-Voice (`[voice]` in config): hold **Ctrl+Alt+Space**, speak, release: Amrit answers in a
-speech bubble. Hold **Ctrl+Alt+D** to dictate: the cleaned text is typed into whatever app
-has focus. faster-whisper runs on this laptop (`base.en`, ~150 MB, downloaded once); audio
-stays in memory and is never saved or uploaded. Filler words ("um", "uh", repeats) are
-removed.
-
 Quick capture: one line from the robot menu. `task: …` makes a task card, anything else
 becomes a memory note.
 
@@ -359,6 +353,41 @@ Focus mode mutes Amrit's own phone pushes (logged as muted) and puts the robot t
 While plugged in, Amrit keeps the laptop from sleeping so schedules run (the screen can
 still turn off); on battery normal sleep returns. `[schedule] keep_awake_plugged = false`
 turns this off.
+
+## Voice
+
+On the desktop robot, hold **Right Ctrl**, speak, release. Amrit answers on screen and reads
+the answer out with the built-in Windows voice. A follow-up within 10 minutes continues the
+same conversation. Press the key again to cut the voice off.
+
+```powershell
+pip install -e ".[voice]"        # once
+amrit voice test                 # records 4 s and prints what it heard
+amrit voice voices               # installed Windows voices
+amrit voice say "hello there"    # try the voice and rate
+```
+
+The first use downloads the speech model once (`base.en`, about 150 MB). After that speech
+to text runs offline on this laptop, also in local-only mode (which never downloads it: run
+`amrit voice test` once with local-only off). The text then goes to the chat model like any
+typed message. Audio stays in memory and is never saved, logged or uploaded. The model is
+unloaded after 10 idle minutes to free RAM, so the next question takes a few seconds longer.
+
+Settings, under `[voice]` in `~/.amrit/config.toml` (restart the daemon after changes; add
+the lines yourself if your `[voice]` section is older):
+
+```toml
+enabled = true
+hotkey = "right_ctrl"
+model = "base.en"       # tiny.en is smaller and faster, small.en is more accurate
+speak = true
+rate = 1                # -10 (slow) to 10
+voice_name = ""         # part of a voice's name, e.g. "Zira"
+unload_minutes = 10     # 0 = free the model right after each use
+```
+
+The old Qt robot (`amrit start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space** to ask,
+**Ctrl+Alt+D** to dictate into any app (`ask_hotkey`, `dictate_hotkey`).
 
 ## Recipes
 

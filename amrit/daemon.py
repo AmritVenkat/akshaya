@@ -34,6 +34,7 @@ from amrit.projects import find_repos, project_detail, scan_repo
 from amrit.redact import redact
 from amrit.remote import RemoteLink
 from amrit.vault import Vault
+from amrit.voice_service import VoiceService, key_label
 from amrit.router import Router
 
 MAX_LINE = 16 * 1024 * 1024
@@ -91,6 +92,9 @@ class Daemon:
         self._agent_gate = agent_bridge.PushGate()
         self.remote = RemoteLink(self, _owner_only)     # the phone app's link
         self.deck = Deck(self)                           # the phone's control deck
+        self.voice = VoiceService(                       # push-to-talk for the desktop robot
+            cfg, self._m_chat, lambda: self.router.privacy,
+            lambda why: self.log.emit("error", why, ok=False, trigger="voice"))
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
@@ -112,6 +116,7 @@ class Daemon:
         if self.cfg.jobs_enabled:
             self._spawn(self._jobs_loop())
         self._spawn(self._vault_watch())
+        self._spawn(self.voice.unload_loop())
         if os.name == "nt" and self.cfg.keep_awake_plugged:
             self._spawn(self._keep_awake())
         if self.cfg.ntfy_topic and self.cfg.phone_approvals:
@@ -136,6 +141,7 @@ class Daemon:
                 pass
         for t in list(self._tasks):
             t.cancel()
+        self.voice.close()
         await self.remote.close()
         if self.telegram:
             await self.telegram.bot.close()
@@ -773,6 +779,10 @@ class Daemon:
                      f"tavily {keys['tavily']}, brave {keys['brave']}")
         lines.append(f"Morning Drop at {self.cfg.morning_hour}:00, evening check-in at "
                      f"{self.cfg.checkin_hour}:00")
+        lines.append(f"Voice: hold {key_label(self.cfg.voice_hotkey)} to talk (Whisper "
+                     f"{self.cfg.whisper_model} on this laptop; spoken answers "
+                     f"{'on' if self.cfg.voice_speak else 'off'})"
+                     if self.cfg.voice_enabled else "Voice: off ([voice] enabled = false)")
         v = self.vault.status()
         lines.append("Vault: " + ("not set up" if not v["set_up"] else
                                   "unlocked" if v["unlocked"] else "locked"))
@@ -814,6 +824,22 @@ class Daemon:
             await send(msg)
 
         await self.agent.chat(clean, params.get("trigger", "you"), watched, task=task)
+
+    # ---- voice: local protocol only, never in REMOTE_ALLOWED or the panel ----
+
+    async def _m_voice_start(self, params, send, reader) -> None:
+        await self.voice.start(send)
+
+    async def _m_voice_stop(self, params, send, reader) -> None:
+        await self.voice.stop(send)
+
+    async def _m_voice_cancel(self, params, send, reader) -> None:
+        await self.voice.cancel()
+        await send({"type": "voice", "state": "idle"})
+
+    async def _m_voice_config(self, params, send, reader) -> None:
+        await send({"type": "voice_config", "enabled": self.cfg.voice_enabled,
+                    "hotkey": self.cfg.voice_hotkey, "speak": self.cfg.voice_speak})
 
     # ---- recipes -------------------------------------------------------
 

@@ -84,8 +84,9 @@ ABOUT_AMRIT = """What Amrit can do (and how):
 - Vault: encrypted files the user adds in the Vault tab; unlocked with the user's passcode;
   Amrit never reads vault files.
 - Memory: "remember that ..." keeps a fact; Amrit also learns lasting facts from chat.
-- Not built yet: sending email, editing files other than organize, voice in the new app (use
-  `amrit start --qt` for push-to-talk)."""
+- Voice: hold the talk key on the desktop robot, speak, release; speech to text runs on this
+  laptop and the answer is read out by the Windows voice (`amrit voice test`, [voice] settings).
+- Not built yet: sending email, editing files other than organize."""
 
 SELF_INTENT = re.compile(
     r"\b(what can you do|what do you do|what are you|who are you|about (you|yourself|amrit)|"

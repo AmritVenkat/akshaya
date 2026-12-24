@@ -90,12 +90,22 @@ night_start = 23
 night_end = 7
 
 [voice]
-# Hold to talk: ask Amrit / type into the focused app
+# Desktop robot: hold this key, speak, release. false turns push-to-talk off.
+enabled = true
+hotkey = "right_ctrl"
+# Read answers out loud with the built-in Windows voice. rate is -10 (slow) to 10;
+# voice_name is part of an installed voice's name, e.g. "Zira" (amrit voice voices)
+speak = true
+rate = 1
+voice_name = ""
+# Free the speech model's RAM after this many idle minutes (0 = right after each use)
+unload_minutes = 10
+# Old Qt robot only (amrit start --qt): ask Amrit / type into the focused app
 ask_hotkey = "ctrl+alt+space"
 dictate_hotkey = "ctrl+alt+d"
 # faster-whisper model: tiny.en, base.en, small.en, medium.en (bigger = better, slower)
 model = "base.en"
-# cpu or cuda
+# cpu or cuda (Qt robot only; the desktop robot always uses the CPU)
 device = "cpu"
 
 [robot]
@@ -271,6 +281,12 @@ class Config:
     dictate_hotkey: str = "ctrl+alt+d"
     whisper_model: str = "base.en"
     whisper_device: str = "cpu"
+    voice_enabled: bool = True
+    voice_hotkey: str = "right_ctrl"
+    voice_speak: bool = True
+    voice_rate: int = 1
+    voice_name: str = ""
+    voice_unload_minutes: float = 10
     robot_lightning: bool = True
     vault_auto_lock: float = 10.0
     web_search: bool = True
@@ -433,6 +449,12 @@ def load() -> Config:
         dictate_hotkey=vo.get("dictate_hotkey", "ctrl+alt+d"),
         whisper_model=vo.get("model", "base.en"),
         whisper_device=vo.get("device", "cpu"),
+        voice_enabled=bool(vo.get("enabled", True)),
+        voice_hotkey=str(vo.get("hotkey", "right_ctrl")),
+        voice_speak=bool(vo.get("speak", True)),
+        voice_rate=int(vo.get("rate", 1)),
+        voice_name=str(vo.get("voice_name", "")),
+        voice_unload_minutes=float(vo.get("unload_minutes", 10)),
         robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),

@@ -107,35 +107,75 @@ def timer_cmd(action: str, minutes: float | None, label: str, no_focus: bool) ->
 # ---- voice ------------------------------------------------------------------
 
 def voice_test(seconds: int) -> int:
+    from amrit import voice_service as vs
+    from amrit.voice import SAMPLE_RATE, cleanup
+
+    cfg = config.load()
+    chunks: list = []
+
+    def callback(indata, frames, t, status):
+        chunks.append(indata[:, 0].copy())
+
     try:
         import numpy as np
-        import sounddevice as sd
 
-        from amrit.voice import SAMPLE_RATE, Voice, cleanup
+        with console.status(f"Loading speech model {cfg.whisper_model} "
+                            "(first time downloads it)…"):
+            model = vs.load_whisper(cfg.whisper_model, not cfg.privacy)
+        stream = vs.open_mic(callback)
     except ImportError:
-        err.print('[red]Voice needs extra packages.[/] Install: pip install -e ".[voice]"')
+        err.print(vs.NEED_EXTRAS, style="red", markup=False)
         return 1
-    cfg = config.load()
-    v = Voice(cfg.whisper_model, cfg.whisper_device, cfg.ask_hotkey, cfg.dictate_hotkey,
-              lambda s: None, lambda t: None)
-    with console.status(f"Loading speech model {cfg.whisper_model} "
-                        "(first time downloads it)…"):
-        v._load()
-    dev = sd.query_devices(kind="input")["name"]
-    console.print(f"🎙 Mic: {dev}. Speak for {seconds} seconds…")
-    audio = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
-    sd.wait()
-    level = float(np.abs(audio).max())
-    if level < 0.01:
+    except vs.VoiceError as e:
+        err.print(f"[red]✖ {e}[/]")
+        return 1
+    except Exception as e:
+        err.print(f"[red]✖ {vs.NO_MIC}[/] ({type(e).__name__})")
+        return 1
+    try:
+        console.print(f"🎙 Speak for {seconds} seconds…")
+        time.sleep(seconds)
+    finally:
+        stream.stop()
+        stream.close()
+    if not chunks:
+        err.print(f"[red]✖ {vs.NO_MIC}[/]")
+        return 1
+    audio = np.concatenate(chunks)
+    if float(np.abs(audio).max()) < 0.01:
         console.print("[yellow]! Very quiet: check the mic isn't muted (Windows Settings → "
                       "Privacy → Microphone).[/]")
     t0 = time.time()
     with console.status("Transcribing on this laptop…"):
-        raw = v.transcribe(audio[:, 0])
-    console.print(f"[dim]heard:[/]   {raw or '(nothing)'}")
+        raw = vs.transcribe(model, audio) if len(audio) >= SAMPLE_RATE // 4 else ""
+    console.print(f"[dim]heard:[/]   {raw or '(nothing)'}", highlight=False)
     console.print(f"[dim]cleaned:[/] [bold]{cleanup(raw) or '(nothing)'}[/]  "
                   f"[dim]{time.time() - t0:.1f}s, audio not saved[/]")
     return 0
+
+
+def voice_cmd(action: str, words: list[str], seconds: int) -> int:
+    if action == "test":
+        return voice_test(seconds)
+    from amrit import voice_service as vs
+
+    cfg = config.load()
+    try:
+        if action == "voices":
+            for name in vs.list_voices():
+                console.print(name, markup=False)
+            return 0
+        text = " ".join(words).strip()
+        if not text:
+            err.print('[red]Usage:[/] amrit voice say "text"')
+            return 1
+        vs.say_now(text, cfg.voice_rate, cfg.voice_name)
+        return 0
+    except ImportError:
+        err.print(vs.NEED_EXTRAS, markup=False)
+    except Exception as e:
+        err.print(f"✖ Windows voice failed: {type(e).__name__}", markup=False)
+    return 1
 
 
 # ---- autostart ------------------------------------------------------------------
@@ -183,9 +223,10 @@ def add_parsers(sub) -> None:
     tm.add_argument("minutes", nargs="?", help="minutes, or 'stop' / 'status'")
     tm.add_argument("label", nargs="*")
     tm.add_argument("--no-focus", action="store_true", help="don't mute notifications")
-    vo = sub.add_parser("voice", help="test the mic and speech-to-text")
-    vo.add_argument("action", choices=["test"], nargs="?", default="test")
-    vo.add_argument("--seconds", type=int, default=5)
+    vo = sub.add_parser("voice", help="voice: test the mic, say something, list voices")
+    vo.add_argument("action", choices=["test", "say", "voices"], nargs="?", default="test")
+    vo.add_argument("text", nargs="*", help="what to say (amrit voice say)")
+    vo.add_argument("--seconds", type=int, default=4)
     sub.add_parser("doctor", help="check setup: what works, what's missing, how to fix")
     au = sub.add_parser("autostart", help="start Amrit when you sign in")
     au.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
@@ -213,7 +254,7 @@ def dispatch(args) -> int | None:
             return 1
         return timer_cmd("start", minutes, " ".join(args.label), args.no_focus)
     if args.cmd == "voice":
-        return voice_test(args.seconds)
+        return voice_cmd(args.action, args.text, args.seconds)
     if args.cmd == "doctor":
         from amrit.doctor import run
 

@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN,
+    GetAsyncKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN,
     VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -39,6 +39,62 @@ const R_OUT: f32 = 166.0;
 const R_IN: f32 = 100.0;
 const BTN: f32 = 20.0;
 const WM_ROBOT: u32 = WM_APP + 7;
+/// push-to-talk key events from the low-level keyboard hook (wparam: 1 down, 0 up, 2 chord)
+const WM_VOICE: u32 = WM_APP + 8;
+const VOICE_TIMER: usize = 2;
+const VOICE_HOLD_MS: u32 = 300;
+
+// The keyboard hook runs on this thread's message loop and only posts messages: it never blocks.
+static HOTKEY_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // 0 off, 1 right ctrl, 2 ctrl+space
+static KEY_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ROBOT_HWND: AtomicIsize = AtomicIsize::new(0);
+
+unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
+        let injected = k.flags.0 & 0x10 != 0; // LLKHF_INJECTED: our own deck key presses etc.
+        let down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        let up = matches!(wp.0 as u32, WM_KEYUP | WM_SYSKEYUP);
+        let hwnd = HWND(ROBOT_HWND.load(Ordering::Relaxed) as *mut _);
+        let post = |w: usize| {
+            let _ = PostMessageW(Some(hwnd), WM_VOICE, WPARAM(w), LPARAM(0));
+        };
+        if !injected && !hwnd.0.is_null() {
+            match HOTKEY_MODE.load(Ordering::Relaxed) {
+                1 => {
+                    // hold Right Ctrl alone; any other key while it is down makes it a shortcut
+                    if k.vkCode == 0xA3 {
+                        if down && !KEY_HELD.swap(true, Ordering::Relaxed) {
+                            post(1);
+                        } else if up && KEY_HELD.swap(false, Ordering::Relaxed) {
+                            post(0);
+                        }
+                    } else if down && KEY_HELD.load(Ordering::Relaxed) {
+                        post(2);
+                    }
+                }
+                2 => {
+                    // Ctrl+Space: the Space is swallowed while it means "talk"
+                    let ctrl = GetAsyncKeyState(0x11) as u16 & 0x8000 != 0;
+                    if k.vkCode == 0x20 {
+                        if down && (ctrl || KEY_HELD.load(Ordering::Relaxed)) {
+                            if !KEY_HELD.swap(true, Ordering::Relaxed) {
+                                post(1);
+                            }
+                            return LRESULT(1);
+                        }
+                        if up && KEY_HELD.swap(false, Ordering::Relaxed) {
+                            post(0);
+                            return LRESULT(1);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
 const MOUSE_LEAVE: u32 = 0x02A3;
 
 // ---- link from the app -------------------------------------------------------------------
@@ -49,6 +105,13 @@ pub enum Msg {
     Online(bool),
     Say(String),
     Show,
+    /// push-to-talk: "off" | "right_ctrl" | "ctrl_space" from the daemon's voice_config
+    VoiceHotkey(String),
+    /// voice_stop stream: daemon state ("thinking", "loading", "idle"), heard text, answer, error
+    VoiceState(String),
+    VoiceHeard(String),
+    VoiceDone(String),
+    VoiceError(String),
 }
 
 struct Link {
@@ -143,6 +206,8 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             return;
         };
         l.hwnd.store(hwnd.0 as isize, Ordering::SeqCst);
+        ROBOT_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), Some(hinst), 0).ok();
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
         let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
         let reduced = reduced_motion();
@@ -172,6 +237,8 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             timer_ms: 0,
             shot: None,
             opening: Some(Instant::now() + Duration::from_millis(700)),
+            voice: "idle",
+            voice_key: "right_ctrl".into(),
         };
         ROBOT_STATE.with(|r| *r.borrow_mut() = Some(robot));
         with_robot(|r| {
@@ -180,6 +247,12 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
         });
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         with_robot(|r| r.send_refresh());
+        tauri::async_runtime::spawn(async {
+            let c = crate::daemon::call("voice_config", json!({})).await;
+            let on = c["enabled"].as_bool().unwrap_or(false);
+            let key = c["hotkey"].as_str().unwrap_or("right_ctrl").to_string();
+            send(Msg::VoiceHotkey(if on { key } else { "off".into() }));
+        });
         if cfg!(debug_assertions) && std::env::var("AMRIT_ROBOT_DEMO").as_deref() == Ok("menu") {
             with_robot(|r| r.open_menu());
         }
@@ -190,6 +263,10 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             DispatchMessageW(&msg);
         }
         l.hwnd.store(0, Ordering::SeqCst);
+        ROBOT_HWND.store(0, Ordering::SeqCst);
+        if let Some(h) = hook {
+            let _ = UnhookWindowsHookEx(h);
+        }
         ROBOT_STATE.with(|r| {
             if let Some(rb) = r.borrow_mut().take() {
                 rb.free_dib();
@@ -424,6 +501,9 @@ struct Robot {
     timer_ms: u32,
     shot: Option<Shot>,
     opening: Option<Instant>,
+    /// push-to-talk: idle | pending (key down, waiting for the hold) | listening | thinking
+    voice: &'static str,
+    voice_key: String,
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -489,8 +569,21 @@ impl Robot {
             (x, y)
         };
         match msg {
+            WM_TIMER if wp.0 == VOICE_TIMER => {
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), VOICE_TIMER);
+                }
+                if self.voice == "pending" {
+                    self.voice_start();
+                }
+                done
+            }
             WM_TIMER => {
                 self.tick();
+                done
+            }
+            WM_VOICE => {
+                self.voice_key_event(wp.0);
                 done
             }
             WM_ROBOT => {
@@ -685,6 +778,42 @@ impl Robot {
                     }
                 }
                 Msg::Say(s) => self.say(&s, 5.0),
+                Msg::VoiceHotkey(k) => {
+                    self.voice_key = k.clone();
+                    HOTKEY_MODE.store(match k.as_str() { "right_ctrl" => 1, "ctrl_space" => 2, _ => 0 }, Ordering::Relaxed);
+                }
+                Msg::VoiceState(s) => match s.as_str() {
+                    "loading" => self.say("Loading the voice model (first time downloads ~150 MB)…", 30.0),
+                    "thinking" => {
+                        self.voice = "thinking";
+                        self.say("Got it, thinking…", 30.0);
+                    }
+                    "idle" => {
+                        if self.voice != "listening" {
+                            self.voice = "idle";
+                        }
+                    }
+                    _ => {}
+                },
+                Msg::VoiceHeard(text) => {
+                    if text.is_empty() {
+                        self.voice = "idle";
+                        self.say("I didn't catch that. Hold the key a bit longer.", 4.0);
+                    } else {
+                        self.say(&format!("You: {text}"), 30.0);
+                    }
+                }
+                Msg::VoiceDone(text) => {
+                    self.voice = "idle";
+                    self.flash("happy", 2.5);
+                    let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+                    self.say(if short.is_empty() { "Done." } else { &short }, 12.0);
+                }
+                Msg::VoiceError(e) => {
+                    self.voice = "idle";
+                    self.flash("worried", 3.0);
+                    self.say(&e, 8.0);
+                }
                 Msg::Show => {
                     self.hidden_until = None;
                     unsafe {
@@ -752,6 +881,12 @@ impl Robot {
     }
 
     fn mood(&self) -> &'static str {
+        if self.voice == "listening" {
+            return "listening";
+        }
+        if self.voice == "thinking" {
+            return "thinking";
+        }
         if let Some((m, until)) = self.transient {
             if Instant::now() < until {
                 return m;
@@ -1050,7 +1185,13 @@ impl Robot {
                     }
                 });
             }
-            Action::Voice => self.say("Voice isn't in the new app yet. Use: amrit start --qt", 8.0),
+            Action::Voice => {
+                if self.voice == "listening" {
+                    self.voice_stop();
+                } else if self.voice == "idle" {
+                    self.voice_start();
+                }
+            }
             Action::Note => {
                 let h = app.clone();
                 let _ = app.run_on_main_thread(move || {
@@ -1059,6 +1200,80 @@ impl Robot {
             }
         }
         None
+    }
+
+    // ---- push-to-talk ---------------------------------------------------------------------------
+
+    fn voice_key_event(&mut self, what: usize) {
+        match what {
+            1 if self.voice == "idle" => {
+                if HOTKEY_MODE.load(Ordering::Relaxed) == 2 {
+                    self.voice_start(); // Ctrl+Space is deliberate: start at once
+                } else {
+                    self.voice = "pending"; // Right Ctrl: only a real hold starts listening
+                    unsafe {
+                        SetTimer(Some(self.hwnd), VOICE_TIMER, VOICE_HOLD_MS, None);
+                    }
+                }
+            }
+            0 => match self.voice {
+                "pending" => self.voice = "idle", // a quick tap, or Ctrl used normally
+                "listening" => self.voice_stop(),
+                _ => {}
+            },
+            2 => match self.voice {
+                "pending" => self.voice = "idle", // Right Ctrl + another key = a shortcut
+                "listening" => {
+                    self.voice = "idle";
+                    tauri::async_runtime::spawn(async {
+                        crate::daemon::call("voice_cancel", json!({})).await;
+                    });
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        self.kick();
+    }
+
+    fn voice_start(&mut self) {
+        self.voice = "listening";
+        let hold = if self.voice_key == "ctrl_space" { "Ctrl+Space" } else { "Right Ctrl" };
+        self.say(&format!("Listening… release {hold} to send"), 60.0);
+        tauri::async_runtime::spawn(async {
+            let r = crate::daemon::call("voice_start", json!({})).await;
+            if r["type"] == "error" {
+                send(Msg::VoiceError(r["message"].as_str().unwrap_or("Voice didn't start").to_string()));
+            }
+        });
+        self.kick();
+    }
+
+    fn voice_stop(&mut self) {
+        self.voice = "thinking";
+        tauri::async_runtime::spawn(async {
+            let mut answered = false;
+            let res = crate::daemon::stream("voice_stop", json!({}), |m| {
+                match m["type"].as_str().unwrap_or("") {
+                    "voice" => send(Msg::VoiceState(m["state"].as_str().unwrap_or("").to_string())),
+                    "transcript" => send(Msg::VoiceHeard(m["text"].as_str().unwrap_or("").to_string())),
+                    "done" => {
+                        answered = true;
+                        send(Msg::VoiceDone(m["text"].as_str().unwrap_or("").to_string()));
+                    }
+                    "error" => send(Msg::VoiceError(m["message"].as_str().unwrap_or("Voice failed").to_string())),
+                    _ => {}
+                }
+                true
+            })
+            .await;
+            if let Err(e) = res {
+                send(Msg::VoiceError(e));
+            } else if !answered {
+                send(Msg::VoiceState("idle".into()));
+            }
+        });
+        self.kick();
     }
 
     // ---- web shot ---------------------------------------------------------------------------------
