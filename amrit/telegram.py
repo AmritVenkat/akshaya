@@ -22,7 +22,8 @@ from pathlib import Path
 
 import httpx
 
-from amrit import config, jobs, recipes
+from amrit import config, jobs, recipes, skills
+from amrit.chat_actions import match_title
 from amrit.naming import bot_name
 from amrit.redact import add_secret, redact
 
@@ -46,7 +47,9 @@ HELP = """Just type to chat.
 /run <name>  run a recipe
 /jobs  your recurring jobs
 /every <schedule> <recipe>  e.g. /every weekdays 08:00 morning-check
-/pause <id>, /resume <id>  pause or resume a job"""
+/pause <id>, /resume <id>  pause or resume a job
+/skills  what you're learning, and your streak
+/log <minutes> <skill>  e.g. /log 30 rust"""
 
 
 class TelegramError(RuntimeError):
@@ -337,6 +340,38 @@ class PhoneChat:
                 return
             d.log.emit("file_write", f"jobs: {cmd[1:]}d #{job['id']}", trigger="phone")
             await self.say(f"{'Paused' if cmd == '/pause' else 'Resumed'} job #{job['id']}.")
+        elif cmd == "/skills":
+            view = skills.overview()
+            if not view["skills"]:
+                await self.say("No skills yet. Say: add skill Docker")
+                return
+            streak = view["stats"]["streak"]
+            today = "today done" if streak["today_done"] else "nothing yet today"
+            await self.say("\n".join(
+                [f"🔥 Streak: {streak['current']} day(s), best {streak['best']} ({today})"]
+                + [f"{s['name']} ({s['status']}): {s['label']}"
+                   + (f" · streak {s['streak']}" if s["streak"] else "")
+                   for s in view["skills"]]))
+        elif cmd == "/log":
+            m = re.fullmatch(r"(\d{1,4})\s*(?:m|mins?|minutes?)?\s+(.+)", arg, re.I)
+            if not m:
+                await self.say("Use /log <minutes> <skill>, e.g. /log 30 rust")
+                return
+            all_skills = skills.load()["skills"]
+            query = m.group(2).strip()
+            hits = ([s for s in all_skills if s["name"].casefold() == query.casefold()]
+                    or match_title(query, all_skills, "name"))
+            if len(hits) != 1:
+                await self.say(("Several skills match: " if hits else "No skill matches. Yours: ")
+                               + (", ".join(s["name"] for s in (hits or all_skills)) or "none"))
+                return
+            try:
+                s = d.log_skill_time(hits[0]["id"], int(m.group(1)), trigger="phone")
+            except skills.SkillError as e:
+                await self.say(str(e))
+                return
+            await self.say(f"+{m.group(1)} min {s['name']}. {skills.duration(s['minutes']['today'])} "
+                           f"today, streak {skills.overview()['stats']['streak']['current']}.")
         else:
             await self.say("I don't know that command. /help")
 

@@ -107,13 +107,32 @@ sleeps about 1 s later. A successful reply means the key was sent, not that an a
 
 ### `deck_screen` `{"max_width": 960}` -> `{"type": "deck_screen", "jpeg_b64": str, "w": int, "h": int}`
 A downscaled JPEG (quality ~55, max_width clamped 320..1280) of the primary monitor.
-**Off unless the user turned it on at the laptop**: `amrit deck screen on|off` (config
-`[deck] screen_view = false` by default). When off: `{"type": "error", "message": "screen view is
+**Off unless the user turned it on**: at the laptop with `amrit deck screen on|off` (config
+`[deck] screen_view = false` by default), or from the phone for 30 minutes (`deck_screen_set`).
+When off: `{"type": "error", "message": "screen view is
 off: run amrit deck screen on"}`. Never in local-only mode (whole link is off then anyway).
 Max 2 frames / second per device: a faster request waits for its slot, and returns an error
 only when several are already queued. Never written to disk or logs. Other errors (locked screen,
 for one) also come as `{"type": "error", "message": ...}`.
 `deck_state` and `deck_screen` are logged at most once a minute per device.
+
+### `deck_screen_set` `{"on": true|false}` -> `{"type": "deck_screen_set", "on": bool, "laptop_setting": bool, "until": epoch_seconds | null}` or `{"type":"error","message":str}`
+In REMOTE_ALLOWED. `on: true` turns screen view on for 30 minutes (`until`); it is refused in
+local-only mode. `on: false` ends it at once and also clears the laptop's own
+`[deck] screen_view` setting. In the reply, `on` is the effective state. `until` is `null` when
+it is off, or on only because of the laptop setting. `deck_state` carries the same as
+`screen_view` (effective) and `screen_until` (epoch or `null`). Both changes are logged.
+
+**The app must check the owner before `on: true`** (fingerprint / face, or the phone's PIN /
+pattern / password, with `BiometricPrompt`). `AmritBridge` enforces it natively: it sends the
+call only within 60 s of a successful check, one call per check, otherwise it ends the call with
+`auth_required`. A phone with no screen lock cannot turn screen view on. Turning off needs no
+check. Android 11+ asks for a strong (class 3) biometric or the screen lock; Android 10 and
+older also accept a weak (class 2) biometric. The laptop cannot verify the check: it trusts the
+paired token.
+
+Bridge: `AmritNative.authenticate(callId, reason)` -> `window.amrit.onAuth(callId, ok, error)`,
+`error` = `null`, `no_lock`, `cancelled`, `locked_out`, `busy` or `unavailable`.
 
 ### App
 - New **Deck** tab (bottom nav): grid of big buttons for the actions above (sleep asks "hold to
@@ -123,8 +142,11 @@ for one) also come as `{"type": "error", "message": ...}`.
   (`AmritNative.keepAwake(true|false)`): big clock + date, focus timer ring, cards waiting, next
   event countdown, CPU / RAM / battery bars, the latest activity line; refreshes `deck_state`
   every 3 s while visible, stops when hidden.
-- **Screen** mode: shows `deck_screen` frames (~1 fps while visible, pinch-zoom), with the
-  "turned off on laptop" message and the command when disabled.
+- **Screen** mode: shows `deck_screen` frames (~1 fps while visible, pinch-zoom). When screen
+  view is off it shows a "Turn on screen view" button and asks for no frames; while on, a
+  "Live · N min left" pill and "Turn off". The `amrit deck screen on` command is only a fallback
+  hint under the laptop's error message. The Deck screen has the same control as a toggle row
+  (app 1.4.0, versionCode 5). Disabled while offline.
 - App version 1.1.0, versionCode 2 (same signing key, installs over 1.0).
 
 ## v1.3: side display = today's events + Claude Code panel

@@ -291,3 +291,5 @@ def test_allowed_lists_match():
     assert qt == tauri
     assert {"job_list", "job_pause", "job_resume", "job_delete", "job_run"} <= qt
     assert "job_add" not in qt
+    assert {f"skill_{n}" for n in ("list", "add", "update", "delete", "log", "unlog", "plan",
+                                   "milestone", "resource")} <= qt

@@ -31,6 +31,7 @@ const ERRORS = {
   scanner: "The scanner is not available. Paste the link instead.",
   timeout: "The laptop took too long to answer.",
   asleep: "Laptop is asleep. Wake it to reconnect.",
+  auth_required: "Confirm it is you first.",
 };
 const explain = (code) => ERRORS[code] || `Something went wrong (${code}).`;
 
@@ -44,7 +45,7 @@ const SPIN = `<svg class="webspin" viewBox="0 0 40 40" role="img" aria-label="Lo
 // every access is guarded and the app works without it.
 
 const CACHE = "amrit.cache.v1.";
-const SCREENS = ["state", "brief", "inbox", "recipes", "jobs", "deck"];
+const SCREENS = ["state", "brief", "inbox", "recipes", "jobs", "deck", "skills"];
 const CHAT_KEEP = 40;
 let epoch = 0;   // bumped on unpair, so late answers are never cached
 
@@ -133,13 +134,14 @@ window.amrit = {
     boot();
   },
   onKey(key) { deck.onKey(key); },
+  onAuth(id, ok, error) { deck.onAuth(id, ok, error); },
   // MainActivity: the app is in front again, or Android has a network again.
   onResume() { if (!$("app").hidden) { if (up) connect(); else retryNow(); } },
   onNetwork() { if (!$("app").hidden && !up && !document.hidden) retryNow(); },
   back() {
-    if (deck.exitMode()) return true;
+    if (deck.exitMode() || skills.closeSheet()) return true;
     if ($("app").hidden || tab === "home") return false;
-    show("home");
+    show(SUB.has(tab) && cameFrom === "more" ? "more" : "home");
     return true;
   },
 };
@@ -147,7 +149,9 @@ window.amrit = {
 // ---- connection ------------------------------------------------------------------------
 
 let tab = "home", privacy = false, pending = 0, night = false, worried = false;
-let timerInfo = null, chatting = false, methods = null, robot = null, deck = null;
+let timerInfo = null, chatting = false, methods = null, robot = null, deck = null, skills = null;
+const SUB = new Set(["deck", "saved", "settings"]);   // reached through More (or the Deck button)
+let cameFrom = "home";
 
 const DOWN = new Set(["unreachable", "local-only", "banned"]);
 const DELAYS = [3000, 6000, 12000, 24000, 60000];
@@ -180,6 +184,7 @@ function gate() {
   for (const b of document.querySelectorAll(".needs")) b.disabled = !up || !!b.dataset.busy;
   $("sendbtn").disabled = !up || chatting;
   for (const h of document.querySelectorAll(".offhint")) { h.textContent = HINT; h.hidden = up; }
+  if (deck) deck.paintScreen();
 }
 
 function goUp() {
@@ -622,12 +627,13 @@ function renderCache() {
     if (list) safely(() => renderList(target, list.data));
   }
   deck.restore();
+  safely(() => skills.restore());
   restoreChat();
 }
 
 // Screens that have never had data say so instead of waiting forever.
 function fillEmpty() {
-  for (const [key, target] of [["brief", "brief"], ["inbox", "cards"], ["recipes", "recipes"], ["jobs", "jobs"]]) {
+  for (const [key, target] of [["brief", "brief"], ["inbox", "cards"], ["recipes", "recipes"], ["jobs", "jobs"], ["skills", "skillsbody"]]) {
     if (!load(key)) note(target, NOTHING);
   }
 }
@@ -635,17 +641,20 @@ function fillEmpty() {
 // ---- navigation and start --------------------------------------------------------------
 
 function show(name) {
+  cameFrom = tab;
   tab = name;
+  skills.closeSheet();
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll("nav button")) {
-    if (b.dataset.tab === name) b.setAttribute("aria-current", "page");
+    if (b.dataset.tab === (SUB.has(name) ? "more" : name)) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  if (name === "home") { robot.start(); loadState(); deck.refresh(); }
+  if (name === "home") { robot.start(); loadState(); deck.refresh(); skills.refresh(); }
   else robot.stop();
   if (name === "inbox") loadInbox();
   if (name === "saved") loadSaved();
-  if (name === "deck") deck.show();
+  if (name === "skills") { skills.render(); skills.refresh(); }   // render now that it has a size
+  if (name === "deck") { deck.show(); deck.refresh(); }
 }
 
 async function loadMethods() {
@@ -660,6 +669,7 @@ function refreshAll(force) {
   loadState();
   loadInbox();
   loadSaved();
+  skills.refresh();
   deck.refresh();
   if (tab === "deck") deck.show();
   loadBrief(force === true);
@@ -675,6 +685,7 @@ function resetScreens() {
   privacy = night = worried = false;
   timerInfo = methods = null;
   deck.reset();
+  skills.reset();
 }
 
 function boot() {
@@ -727,7 +738,15 @@ deck = window.AmritDeck({
   since: () => epoch,
   asleep() { goDown("asleep"); },
 });
-$("gear").onclick = () => show("settings");
+skills = window.AmritSkills({
+  N, $, el, button, ask, has, load, save, gate,
+  toast: (text, bad) => deck.toast(text, bad),
+  up: () => up,
+  since: () => epoch,
+  open: () => show("skills"),
+});
+$("deckbtn").onclick = () => show("deck");
+for (const b of document.querySelectorAll("[data-go]")) b.onclick = () => show(b.dataset.go);
 
 const startPair = (fn) => {
   $("scan").disabled = $("pairgo").disabled = true;
@@ -767,12 +786,13 @@ document.addEventListener("visibilitychange", () => {
   else {
     deck.resume();
     if (tab === "home") robot.start();
+    if (tab === "home" || tab === "skills") skills.render();   // a new day may have begun
     paintBanner();
     if (up) connect(); else retryNow();
   }
 });
 setInterval(() => { if (!$("app").hidden) paintBanner(); }, 20000);   // keeps "N min ago" current
-setInterval(() => { if (!document.hidden && !$("app").hidden && tab === "home") { loadState(); deck.refresh(); } }, 30000);
+setInterval(() => { if (!document.hidden && !$("app").hidden && (tab === "home" || tab === "deck")) { if (tab === "home") loadState(); deck.refresh(); } }, 30000);
 
 boot();
 })();

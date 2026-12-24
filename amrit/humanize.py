@@ -24,6 +24,7 @@ TOOLS = {
     "claude.hooks": "Connecting Claude Code",
     "claude.sessions": "Checking on Claude Code",
     "mail": "Reading your mail",
+    "skills.stats": "Checking your learning stats",
 }
 
 
@@ -82,6 +83,8 @@ def humanize(ev: dict) -> str:
     if t == "file_read":
         return "Reading " + s.replace("\\", "/").rsplit("/", 1)[-1][:40]
     if t == "file_write":
+        if s.startswith("skills: "):
+            return "Skills: " + s[8:][:48]
         return "Saving " + s.split(":")[-1].strip()[:40]
     if t == "approval_requested":
         return "Made a card for you to answer"

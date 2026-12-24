@@ -21,7 +21,7 @@ from amrit import __version__, chat_actions, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, jobs, phone, recipes
+from amrit import actions, agent_bridge, jobs, phone, recipes, skills
 from amrit.approvals import Approvals
 from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
@@ -29,6 +29,7 @@ from amrit.humanize import humanize
 from amrit.naming import bot_name
 from amrit.scout import Scout
 from amrit.keys import KeyStore
+from amrit.llm import ModelError
 from amrit.memory import KINDS, Memory
 from amrit.projects import find_repos, project_detail, scan_repo
 from amrit.redact import redact
@@ -36,6 +37,7 @@ from amrit.remote import RemoteLink
 from amrit.vault import Vault
 from amrit.voice_service import VoiceService, key_label
 from amrit.router import Router
+from amrit.untrusted import esc
 
 MAX_LINE = 16 * 1024 * 1024
 HEARTBEAT_S = 15
@@ -191,6 +193,7 @@ class Daemon:
             try:
                 self.approvals.expire_old(14)
                 await self._google_signin_reminders()
+                await self._skills_nudge()
                 from datetime import date
                 gone = self.approvals.expire_past_deadline(date.today().isoformat())
                 if gone:
@@ -254,6 +257,38 @@ class Daemon:
                 await self._notify(msg, "🔑 Gmail sign-in", trigger="schedule", force=True)
             reminded.append(r["label"])
         return reminded
+
+    async def _skills_nudge(self, now=None) -> bool:
+        """One push a day when a learning streak ends tonight. True when it went out."""
+        from datetime import datetime
+
+        now = now or datetime.now()
+        hour = self.cfg.skills_nudge_hour
+        # held, not marked: it can still go out later tonight
+        if (not self.cfg.skills_nudges or hour < 0 or now.hour < hour or self.router.privacy
+                or self.focus_on):
+            return False
+        found = skills.evening_nudge(now.date())
+        if not found:
+            return False
+        message, ids = found
+        sent = False
+        if self.telegram and self.telegram.chat_id is not None:
+            try:
+                await self.telegram.say(message)
+                self.log.emit("notify", "phone chat: learning streak", trigger="schedule",
+                              channel="telegram")
+                sent = True
+            except Exception as e:
+                self.log.emit("notify", f"learning nudge not sent: {type(e).__name__}", ok=False,
+                              trigger="schedule")
+        if not sent:
+            if not self.cfg.ntfy_topic:
+                return False
+            sent = await self._notify(message, "🔥 Learning streak", "schedule")
+        if sent:
+            skills.mark_nudged(ids, now.date())
+        return sent
 
     def _ntfy_ok(self) -> bool:
         """ntfy is set up and allowed right now (local-only mode keeps every call local)."""
@@ -761,7 +796,7 @@ class Daemon:
                      + "; ntfy pushes " + ("on" if self.cfg.ntfy_topic else "off"))
         lines.append(self.remote.state_line())
         lines.append("Phone control deck: " + ("on" if self.cfg.remote_enabled else "off")
-                     + "; screen view " + ("on" if config.deck_screen_view() else "off"))
+                     + "; screen view " + ("on" if self.deck.screen_allowed() else "off"))
         try:
             from amrit.connectors import google as gg, health as hl
             google, health = gg.is_connected(), hl.is_connected()
@@ -784,6 +819,7 @@ class Daemon:
                                         if self.cfg.leetcode_username else "not set"))
         lines.append(f"Model keys: groq {keys['groq']}, gemini {keys['gemini']}; web search keys: "
                      f"tavily {keys['tavily']}, brave {keys['brave']}")
+        lines.append(skills.summary_line())
         lines.append(f"Morning Drop at {self.cfg.morning_hour}:00, evening check-in at "
                      f"{self.cfg.checkin_hour}:00")
         lines.append(f"Voice: hold {key_label(self.cfg.voice_hotkey)} to talk (Whisper "
@@ -1518,6 +1554,13 @@ class Daemon:
     async def _m_deck_state(self, params, send, reader) -> None:
         await send(await self.deck.state())
 
+    async def _m_deck_screen_set(self, params, send, reader) -> None:
+        try:
+            await send(self.deck.set_screen_from_phone(params.get("on") is True,
+                                                       by=str(params.get("trigger", "app"))))
+        except ValueError as e:
+            await send({"type": "error", "message": str(e)})
+
     async def _m_deck_screen(self, params, send, reader) -> None:
         if self.vault.status()["unlocked"]:   # an opened vault file must never reach the phone
             await send({"type": "error", "message": "screen view is paused while the vault is "
@@ -1600,6 +1643,111 @@ class Daemon:
             card = self.approvals.get(cid)
         await send({"type": "ok", "card": card["id"], "plan": actions.plan(card),
                     "message": f"Card #{card['id']} is in your inbox."})
+
+    # ---- skills (learning tracker, docs/SKILLS.md) ------------------------
+
+    def skill_event(self, summary: str, trigger: str = "you") -> None:
+        self.log.emit("file_write", f"skills: {summary}", trigger=trigger, target="skills")
+
+    def log_skill_time(self, skill_id: str, minutes, when=None, note="",
+                       trigger: str = "you") -> dict:
+        skill = skills.log_time(skill_id, minutes, when, note)
+        streak = skills.overview()["stats"]["streak"]["current"]
+        self.skill_event(f"+{int(minutes)} min {skill['name']} (streak {streak})", trigger)
+        return skill
+
+    def change_skill(self, skill_id: str, changes: dict, trigger: str = "you") -> dict:
+        was = skills.get(skill_id)["status"]
+        skill = skills.update(skill_id, changes)
+        if skill["status"] != was:
+            self.skill_event(f"finished {skill['name']}" if skill["status"] == "done"
+                             else f"{skill['name']} is now {skill['status']}", trigger)
+        return skill
+
+    async def _skill(self, send, fn) -> None:
+        try:
+            result = fn()
+        except skills.SkillError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "skill", "skill": result})
+
+    async def _m_skill_list(self, params, send, reader) -> None:
+        await send({"type": "skills", **skills.overview()})
+
+    async def _m_skill_add(self, params, send, reader) -> None:
+        def go():
+            skill = skills.add(params.get("name"), params.get("why"),
+                               params.get("planned_start"), params.get("target"))
+            self.skill_event(f"added {skill['name']}", params.get("trigger", "you"))
+            return skill
+
+        await self._skill(send, go)
+
+    async def _m_skill_update(self, params, send, reader) -> None:
+        changes = {k: params[k] for k in ("name", "why", "status", "planned_start", "target")
+                   if k in params}
+        await self._skill(send, lambda: self.change_skill(
+            params.get("id"), changes, params.get("trigger", "you")))
+
+    async def _m_skill_delete(self, params, send, reader) -> None:
+        try:
+            name = skills.delete(params.get("id"))
+        except skills.SkillError as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        self.skill_event(f"removed {name}", params.get("trigger", "you"))
+        await send({"type": "ok"})
+
+    async def _m_skill_log(self, params, send, reader) -> None:
+        await self._skill(send, lambda: self.log_skill_time(
+            params.get("id"), params.get("minutes"), params.get("date"), params.get("note"),
+            params.get("trigger", "you")))
+
+    async def _m_skill_unlog(self, params, send, reader) -> None:
+        await self._skill(send, lambda: skills.unlog(params.get("id"), params.get("date")))
+
+    async def _m_skill_milestone(self, params, send, reader) -> None:
+        await self._skill(send, lambda: skills.milestone(
+            params.get("id"), params.get("milestone_id"), params.get("done")))
+
+    async def _m_skill_resource(self, params, send, reader) -> None:
+        await self._skill(send, lambda: skills.resource(
+            params.get("id"), params.get("title"), params.get("url"), params.get("remove_url")))
+
+    async def _m_skill_plan(self, params, send, reader) -> None:
+        """5-8 milestones from the quick model (the local one in local-only mode)."""
+        replace = params.get("replace") is True
+        trigger = params.get("trigger", "you")
+        try:
+            skill = skills.get(params.get("id"))
+            if skill["milestones"] and not replace:
+                raise skills.SkillError("this skill already has milestones")
+            titles = await self._plan_titles(skill, trigger)
+            result = skills.set_plan(skill["id"], titles, replace)
+        except (skills.SkillError, ModelError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        self.skill_event(f"planned {result['name']}: {len(titles)} milestones", trigger)
+        await send({"type": "skill", "skill": result})
+
+    async def _plan_titles(self, skill: dict, trigger: str) -> list[str]:
+        run = self.log.new_run(trigger, "skill plan")
+
+        async def emit(type: str, summary: str, **kw) -> None:
+            self.log.emit(type, summary, run_id=run, trigger=trigger, **kw)
+
+        msgs = [{"role": "system", "content": skills.PLAN_PROMPT},
+                {"role": "user", "content": '<data source="skill">\n'
+                 f"Skill: {esc(skill['name'])}\nWhy: {esc(skill['why'])}\n</data>"}]
+        info: dict = {}
+        raw = "".join([p async for p in self.router.stream("quick", msgs, emit, info)])
+        st = info.get("stats")
+        if st:   # counted against the daily token budgets
+            await emit("model_call", f"{st.provider}/{st.model}  task=skill plan",
+                       provider=st.provider, model=st.model, key_label=info.get("key"),
+                       prompt_tokens=st.prompt_tokens, output_tokens=st.output_tokens)
+        return skills.parse_plan(raw)
 
     async def _m_shutdown(self, params, send, reader) -> None:
         await send({"type": "ok"})

@@ -25,7 +25,7 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import chat_actions, organize, recipes, toolroute
+from amrit import chat_actions, organize, recipes, skills, toolroute
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import Router
@@ -57,6 +57,8 @@ information came from."""
 
 # What Amrit is and how to use it: read into the prompt when the user asks about Amrit itself.
 ABOUT_AMRIT = """What Amrit can do (and how):
+- Skills (learning tracker, Skills tab): "add skill Docker, start next monday", "log 30 min
+  rust", "pause docker", "what's my streak", "how much time did I spend on rust".
 - Chat: here, in the Amrit window, `amrit chat`, or the phone. It reads live data when asked:
   GitHub, LeetCode, Gmail and Google Health (these two stay on the local model), Google Calendar
   and Tasks, the user's code projects, indexed files (local model), Amrit's card inbox, and the
@@ -276,6 +278,15 @@ class Agent:
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id
 
+        # learning stats come straight from the numbers: a model would guess them
+        reply = skills.answer(user_text, self.now().date())
+        if reply:
+            await emit("tool_call", "skills.stats  from your skill log", tool="skills.stats")
+            await emit("tool_result", "skills.stats ok", tool="skills.stats")
+            await send({"type": "chunk", "text": reply})
+            await send({"type": "done", "run_id": run_id, "text": reply})
+            return run_id
+
         if self.morning is not None and MORNING_INTENT.search(user_text):
             from amrit import morning as mo
 
@@ -489,7 +500,7 @@ class Agent:
         except ModelError:
             return None
         objs = _json_objects(raw)
-        return chat_actions.validate(objs[0], text) if objs else None
+        return chat_actions.validate(objs[0], text, self.now().date()) if objs else None
 
     async def _action(self, action: str, args: dict, messages: list[dict], trigger: str,
                       send: Send, emit, run_id: int, task: str) -> int:

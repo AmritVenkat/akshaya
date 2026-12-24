@@ -32,6 +32,8 @@ const ALLOWED: &[&str] = &[
     "chat_end", "access", "google_logout", "profile_get", "profile_save", "vault_list", "vault_update",
     "vault_remove", "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change",
     "job_list", "job_pause", "job_resume", "job_delete", "job_run",
+    "skill_list", "skill_add", "skill_update", "skill_delete", "skill_log", "skill_unlog",
+    "skill_plan", "skill_milestone", "skill_resource",
 ];
 /// Opened with Explorer (shown, never run).
 const RUNNABLE: &[&str] = &[
@@ -40,7 +42,7 @@ const RUNNABLE: &[&str] = &[
 ];
 const BACKLOG_MAX: usize = 300;
 /// Tabs the robot menu may open in the Amrit window.
-const TABS: &[&str] = &["core", "chat", "inbox", "today", "profile", "vault", "activity", "access"];
+const TABS: &[&str] = &["core", "chat", "inbox", "today", "skills", "profile", "vault", "activity", "access"];
 /// The robot box in logical pixels (same as the Qt robot).
 const ROBOT: f64 = 140.0;
 /// WebView2 flags, the same for every window (they share one browser process): Tauri's own.

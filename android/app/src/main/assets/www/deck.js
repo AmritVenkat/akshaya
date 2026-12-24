@@ -25,7 +25,7 @@ const ACTIONS = [
   ["lock", "Lock"], ["screen_off", "Screen off"], ["focus_25", "Focus 25"],
   ["open_window", "Open window"],
 ];
-const MIN_GAP_MS = 150, HOLD_MS = 1000, STATE_MS = 3000, FRAME_MS = 1000, RETRY_MS = 5000;
+const MIN_GAP_MS = 150, HOLD_MS = 1000, STATE_MS = 3000, FRAME_MS = 1000, RETRY_MS = 5000, SYNC_MS = 15000;
 
 // ---- actions ---------------------------------------------------------------------------
 
@@ -93,6 +93,7 @@ function show() {
   const ok = has("deck");
   $("deckoff").hidden = ok;
   $("modes").hidden = $("deckgrid").hidden = !ok;
+  paintScreen();
 }
 
 // ---- modes -----------------------------------------------------------------------------
@@ -108,7 +109,7 @@ function enterMode(name) {
   N.immersive(true);
   if (name === "slides") N.captureVolumeKeys(true);
   if (name === "side") showTools();
-  if (name === "screenview") resetScreen();
+  if (name === "screenview") { screenNote(""); resetScreen(); }
   resume();
 }
 
@@ -140,7 +141,11 @@ function resume() {
     ticker = setInterval(tick, 500);
     showSaved();
     pollState(run);
-  } else if (mode === "screenview") pollFrame(run);
+  } else if (mode === "screenview") {
+    ticker = setInterval(tickScreen, 1000);
+    view.on = null;   // ask the laptop again
+    pollFrame(run);
+  }
 }
 
 function onKey(k) {
@@ -321,6 +326,7 @@ function paintState(s, at = Date.now(), live = true) {
   $("waiting").className = s.pending ? "some" : "";
   $("sideprivacy").hidden = !s.privacy;
   if (live) buzz(s.claude);
+  if (live) applyView(s);   // a saved answer says nothing about now
   paintMeters(s);
   paintToday();
   paintClaude();
@@ -334,8 +340,9 @@ function showSaved() {
 }
 
 async function getState() {
-  const at = since();
+  const at = since(), seq = viewSeq;
   const s = await ask("deck_state", {}, 10000);
+  if (seq !== viewSeq) { delete s.screen_view; delete s.screen_until; }   // older than the last change
   if (at === since()) save("deck", s, at);
   return s;
 }
@@ -352,6 +359,8 @@ async function refresh() {
 
 function reset() {
   state = bars = null;
+  view = { on: null, until: null };
+  viewSeq++;
   needing = new Map();
   drawn = {};
   for (const id of ["meters", "todaylist", "clrows", "chrows"]) $(id).replaceChildren();
@@ -377,6 +386,125 @@ async function pollState(mine) {
   timer = setTimeout(() => pollState(mine), wait);
 }
 
+// ---- screen view on / off --------------------------------------------------------------
+
+const AUTH_ERRORS = {
+  no_lock: "Set a screen lock on your phone first to use screen view",
+  locked_out: "Too many tries. Unlock your phone, then try again.",
+  unavailable: "Could not check that it is you. Try again.",
+};
+// on: null until the laptop has said. until: laptop epoch seconds, null when on at the laptop.
+let view = { on: null, until: null }, viewSeq = 0, syncedAt = 0, switching = false;
+const auths = new Map();
+let authId = 0;
+
+const authenticate = (reason) => new Promise((resolve) => {
+  const id = String(++authId);
+  auths.set(id, resolve);
+  N.authenticate(id, reason);
+});
+function onAuth(id, ok, error) {
+  const resolve = auths.get(id);
+  auths.delete(id);
+  if (resolve) resolve({ ok: ok === true, error });
+}
+
+function applyView(s) {
+  if (typeof s.screen_view !== "boolean") return;
+  view = { on: s.screen_view, until: s.screen_view ? Number(s.screen_until) || null : null };
+  syncedAt = Date.now();
+  paintScreen();
+}
+
+async function syncView() {
+  try {
+    const at = since();
+    const s = await getState();
+    if (at === since()) applyView(s);
+  } catch { /* the frame request says why */ }
+}
+
+const expired = () => !!view.until && view.until * 1000 <= Date.now();
+const minutesLeft = () => Math.max(1, Math.ceil((view.until * 1000 - Date.now()) / 60000));
+
+function paintScreen() {
+  const known = up() && view.on !== null && !expired();
+  const live = known && view.on;
+  const left = live && view.until ? `${minutesLeft()} min left` : "";
+  $("screenrow").hidden = !has("deck_screen_set") || !has("deck");
+  $("screenchip").textContent = live ? (left ? `Live · ${minutesLeft()} min` : "Live") : known ? "Off" : up() ? "…" : "Offline";
+  $("screenchip").classList.toggle("live", live);
+  $("screentoggle").textContent = live ? "Turn off" : "Turn on";
+  $("screenpill").hidden = $("screenstop").hidden = !live;
+  $("screenpill").textContent = left ? `Live · ${left}` : "Live";
+  if (mode !== "screenview") return;
+  if (view.on === false) {
+    clearFrame();
+    $("screenoff").hidden = false;
+    $("screenstate").textContent = up() ? "" : "Needs the laptop — reconnecting…";
+  } else if (view.on) $("screenoff").hidden = true;
+}
+
+function clearFrame() {
+  $("frame").hidden = true;
+  $("frame").removeAttribute("src");
+}
+
+// The line under the big button: a phone problem, or the laptop's own message.
+function screenNote(text, fromLaptop) {
+  $("screenoffmsg").textContent = text;
+  $("screenoffmsg").hidden = !text;
+  $("screenfallback").hidden = !fromLaptop;
+}
+
+async function setScreen(on) {
+  if (switching) return;
+  if (!up()) { toast("Needs the laptop — reconnecting…", true); return; }
+  switching = true;
+  const buttons = [$("screenon"), $("screenstop"), $("screentoggle")];
+  for (const b of buttons) { b.dataset.busy = "1"; b.disabled = true; }
+  N.vibrate(15);
+  screenNote("");
+  $("toast").hidden = true;
+  try {
+    if (on) {
+      const a = await authenticate("Show your laptop screen on this phone");
+      if (!a.ok) {
+        if (a.error !== "cancelled" && a.error !== "busy") {
+          const text = AUTH_ERRORS[a.error] || AUTH_ERRORS.unavailable;
+          screenNote(text);
+          if (mode !== "screenview") toast(text, true);   // screen mode shows it under the button
+        }
+        return;
+      }
+    }
+    const at = since();
+    const r = await ask("deck_screen_set", { on }, 10000);
+    if (at !== since()) return;
+    viewSeq++;
+    applyView({ screen_view: !!r.on, screen_until: r.until });
+    if (mode === "screenview") resume();   // drops frames in flight, starts over
+  } catch (e) {
+    screenNote(e.message, !e.code && on);
+    if (mode !== "screenview" || !on) toast(e.message, true);
+  } finally {
+    switching = false;
+    for (const b of buttons) delete b.dataset.busy;
+    gate();
+  }
+}
+
+// Counts the pill down; at the end the picture goes and the laptop is asked again.
+function tickScreen() {
+  if (view.on && expired()) {
+    view = { on: null, until: null };
+    clearFrame();
+    resume();
+    return;
+  }
+  paintScreen();
+}
+
 // ---- screen ----------------------------------------------------------------------------
 
 let zoom = 1, panX = 0, panY = 0;
@@ -395,12 +523,20 @@ function resetScreen() {
   panX = panY = 0;
   pointers.clear();
   applyZoom();
-  $("frame").removeAttribute("src");
-  $("frame").hidden = $("screenoff").hidden = true;
+  clearFrame();
+  $("screenoff").hidden = true;
   $("screenstate").innerHTML = SPIN + "Connecting…";
 }
 
 async function pollFrame(mine) {
+  // Frames are only asked for while the laptop says (or may say) that screen view is on.
+  if (view.on !== true || Date.now() - syncedAt > SYNC_MS) await syncView();
+  if (mine !== run) return;
+  if (view.on === false) {
+    paintScreen();
+    timer = setTimeout(() => pollFrame(mine), RETRY_MS);
+    return;
+  }
   const started = Date.now();
   let wait = 0;
   const width = Math.max(320, Math.min(1280, Math.round(window.innerWidth * (window.devicePixelRatio || 1))));
@@ -410,17 +546,15 @@ async function pollFrame(mine) {
     $("frame").src = "data:image/jpeg;base64," + f.jpeg_b64;
     $("frame").hidden = false;
     $("screenoff").hidden = true;
-    $("screenstate").textContent = "Live · pinch to zoom";
+    $("screenstate").textContent = "Pinch to zoom";
+    if (view.on !== true) { view.on = true; paintScreen(); }
     wait = Math.max(0, FRAME_MS - (Date.now() - started));
   } catch (e) {
     if (mine !== run) return;
     wait = RETRY_MS;
-    if (/screen view is off/i.test(e.message)) {
-      $("frame").hidden = true;
-      $("frame").removeAttribute("src");
-      $("screenoff").hidden = false;
-      $("screenoffmsg").textContent = e.message;
-      $("screenstate").textContent = "";
+    if (/screen view is off/i.test(e.message) && !/local-only/i.test(e.message)) {
+      view = { on: false, until: null };
+      paintScreen();
     } else {
       $("screenstate").textContent = e.code ? explain(e.code) : e.message;
     }
@@ -432,6 +566,7 @@ async function pollFrame(mine) {
 let lastTap = 0;
 const stage = $("stage");
 stage.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("#screenoff")) return;   // capturing would swallow the button's click
   stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size > 1) { lastTap = 0; return; }
@@ -484,9 +619,13 @@ $("slideprev").onclick = () => act("slide_prev");
 $("slidenext").onclick = () => act("slide_next");
 $("slidestart").onclick = () => act("slide_start");
 $("slideend").onclick = () => act("slide_end");
+$("screenon").onclick = () => setScreen(true);
+$("screenstop").onclick = () => setScreen(false);
+$("screentoggle").onclick = () => setScreen(!$("screenchip").classList.contains("live"));
+setInterval(() => { if (!document.hidden && !mode) paintScreen(); }, 5000);   // keeps the Deck row current
 $("rotate").onclick = () => { setLandscape(!landscape); showTools(); };
 $("side").addEventListener("click", showTools);
 for (const b of document.querySelectorAll("[data-exit]")) b.addEventListener("click", (e) => { e.stopPropagation(); exitMode(); });
 
-return { show, exitMode, pause, resume, onKey, refresh, restore: showSaved, reset, toast };
+return { show, exitMode, pause, resume, onKey, onAuth, paintScreen, refresh, restore: showSaved, reset, toast };
 };

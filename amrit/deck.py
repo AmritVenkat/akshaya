@@ -181,6 +181,8 @@ class Deck:
         self._frame_at: dict[str, float] = {}         # device -> when its next frame may start
         self._calendar: list[dict] = []
         self._calendar_at: float | None = None        # last time Google was asked (or tried)
+        self.phone_until = 0.0                        # screen view turned on from the phone, until
+        self.wall = time.time                         # tests set their own
         try:
             sysinfo.cpu_percent()                     # first reading is always empty
         except Exception:
@@ -227,8 +229,36 @@ class Deck:
 
     # ---- screen --------------------------------------------------------
 
+    PHONE_SCREEN_MINUTES = 30
+
+    def screen_allowed(self) -> bool:
+        """On at the laptop ([deck] screen_view), or from the phone for 30 minutes."""
+        return config.deck_screen_view() or self.wall() < self.phone_until
+
+    def set_screen_from_phone(self, on: bool, by: str = "app") -> dict:
+        """The phone (after a fingerprint / screen-lock check in the app) turns screen view on
+        for PHONE_SCREEN_MINUTES, or off. Off also clears the laptop's own setting."""
+        if on:
+            if self.d.router.privacy:
+                raise ValueError("screen view is off in local-only mode")
+            self.phone_until = self.wall() + self.PHONE_SCREEN_MINUTES * 60
+            self.d.log.emit("system", f"phone screen view on for {self.PHONE_SCREEN_MINUTES} min",
+                            trigger=by, deck_screen="on")
+        else:
+            self.phone_until = 0.0
+            if config.deck_screen_view():
+                config.set_deck_screen_view(False)
+            self.d.log.emit("system", "phone screen view off", trigger=by, deck_screen="off")
+        return self.screen_status()
+
+    def screen_status(self) -> dict:
+        until = self.phone_until if self.wall() < self.phone_until else None
+        return {"type": "deck_screen_set", "on": self.screen_allowed(),
+                "laptop_setting": config.deck_screen_view(),
+                "until": round(until) if until else None}
+
     async def screen(self, max_width, device: str) -> dict:
-        if not config.deck_screen_view():
+        if not self.screen_allowed():
             raise ValueError(SCREEN_OFF_MESSAGE)
         if self.d.router.privacy:
             raise ValueError("screen view is off in local-only mode")
@@ -275,7 +305,8 @@ class Deck:
             "today": self._today(),
             "claude": self.d.claude.view(),
             "privacy": self.d.router.privacy,
-            "screen_view": config.deck_screen_view(),
+            "screen_view": self.screen_allowed(),
+            "screen_until": (round(self.phone_until) if self.wall() < self.phone_until else None),
             "activity": self._activity(),
         }
 

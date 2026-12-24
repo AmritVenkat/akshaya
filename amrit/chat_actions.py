@@ -11,12 +11,15 @@ The model never sees anything but that one message (plus recipe names).
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 
-from amrit import jobs, recipes
+from amrit import jobs, recipes, skills
+from amrit.actions import find_date
 
 DECK_KEYS = ("play_pause", "next_track", "prev_track", "vol_up", "vol_down", "mute", "lock")
 ACTIONS = ("timer_start", "timer_stop", "local_only", "recipe_run", "job_add", "job_pause",
-           "job_resume", "job_delete", "card_answer", "deck")
+           "job_resume", "job_delete", "card_answer", "deck", "skill_add", "skill_log",
+           "skill_status")
 # only a person at a keyboard, mic or their own phone: never a recipe, job or schedule
 INTERACTIVE = frozenset({"you", "voice", "robot", "phone", "app"})
 # what the phone app's own protocol can't do, chat from it can't either
@@ -32,6 +35,9 @@ to do ONE of these actions now. Return ONLY JSON: {{"action": str, "args": {{...
 - "job_pause" / "job_resume" / "job_delete": {{"job": job number or name}}
 - "card_answer": {{"card": card number or the title words the user typed, "yes": bool}}
 - "deck": {{"key": {keys}}} (media, volume, lock the laptop)
+- "skill_add": {{"name": str}} (add a skill the user wants to learn)
+- "skill_log": {{"skill": str}} (the user says they spent time learning a skill)
+- "skill_status": {{"skill": str}} (start, pause, resume or finish a skill)
 - "none": {{}} for questions, explanations, reminders, tasks, calendar and everything else
 Saved recipes: {recipes}"""
 
@@ -47,8 +53,14 @@ ACTION_LIKE = re.compile(
     r"|\b(every|daily|weekdays|weekends)\b.{0,60}\brecipe\b|\brecipe\b.{0,60}\b(every|daily)\b"
     r"|\b(approve|accept|reject|decline)\b.{0,60}\b(card|#\d)|\bsay (yes|no) to\b"
     r"|\bmark\b.{0,80}\b(yes|no)\b|" + _POLITE + r"(yes|no) (to|for) (card|#)"
-    r"|\b(next|previous|prev) (track|song)\b|\bvolume\b|\block (my|the|this) (laptop|screen|pc|computer)\b",
+    r"|\b(next|previous|prev) (track|song)\b|\bvolume\b|\block (my|the|this) (laptop|screen|pc|computer)\b"
+    r"|\b(add|create|new)\b.{0,20}\bskill\b"
+    r"|" + _POLITE + r"log\b.{0,60}(\d\s*(m|mins?|minutes?|h|hrs?|hours?)\b|\b(half )?an hour\b)",
     re.I)
+# these need the name of a skill that exists, so "I finished the report" stays a normal chat
+_SKILL_VERB = re.compile(
+    r"\b(finished|completed|mastered|done with|paused?|resumed?|start(ed)? (learning )?|"
+    r"stop(ped)? learning|on hold|log(ged)?|studied|practi[cs]ed|learn(ed|t) .{0,40}\bfor)\b", re.I)
 _NOT_A_COMMAND = re.compile(
     _POLITE + r"(how|what|why|when|where|which|who|is|are|does|do|did|should|would|explain|"
     r"tell me|remind me|(add|create|make|set up|set)( me)?( a| an)?( new)? (google )?"
@@ -56,8 +68,10 @@ _NOT_A_COMMAND = re.compile(
 
 
 def looks_like_action(text: str) -> bool:
-    return (len(text) <= 300 and bool(ACTION_LIKE.search(text))
-            and not _NOT_A_COMMAND.search(text))
+    if len(text) > 300 or _NOT_A_COMMAND.search(text):
+        return False
+    return bool(ACTION_LIKE.search(text)) or bool(
+        _SKILL_VERB.search(text) and skills.named_in(text, skills.load()["skills"]))
 
 
 def prompt() -> str:
@@ -117,13 +131,70 @@ def polarity(text: str) -> bool | None:
     return None if yes == no else yes
 
 
-def validate(obj, text: str) -> tuple[str, dict] | None:
+_NOT_YET = re.compile(r"\b(not|haven'?t|hasn'?t|didn'?t|isn'?t|couldn'?t|almost|nearly)\b", re.I)
+_TARGET_WORD = re.compile(r"\b(target(ing)?|deadline|until|finish(ed)?( it)? by|by)\b", re.I)
+_START_WORD = re.compile(r"\b(start(ing|s)?|begin(ning)?|from)\b", re.I)
+_STATUS_WORDS = {"done": r"finished|completed|done|mastered",
+                 "paused": r"pause|paused|on hold|stop(ped)? learning",
+                 "learning": r"start|started|resume|resumed|restart|begin|began"}
+
+
+def skill_dates(text: str, today: date) -> tuple[str | None, str | None]:
+    """(planned start, target) from the user's own words, worked out in code."""
+    cut = _TARGET_WORD.search(text)
+    start = _START_WORD.search(text)
+    words = text[start.end():] if start else text[:cut.start()] if cut else text
+    if start and cut and cut.start() > start.start():
+        words = text[start.end():cut.start()]
+    return (find_date(words, today),
+            find_date(text[cut.end():], today) if cut else None)
+
+
+def day_logged(text: str, today: date) -> str:
+    """Today unless the words say yesterday or name a past weekday."""
+    t = text.lower()
+    if re.search(r"\byesterday\b", t):
+        return (today - timedelta(days=1)).isoformat()
+    m = re.search(r"\b(?:on|last) (mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b", t)
+    if m:
+        wd = ("mon", "tue", "wed", "thu", "fri", "sat", "sun").index(m.group(1))
+        return (today - timedelta(days=(today.weekday() - wd) % 7 or 7)).isoformat()
+    return today.isoformat()
+
+
+def _skill_action(action: str, args: dict, text: str, today: date) -> tuple[str, dict] | None:
+    name = args.get("name" if action == "skill_add" else "skill")
+    name = name.strip() if isinstance(name, str) else ""
+    # the name must be the user's own words, not the model's guess
+    own = bool(_tokens(name)) and set(_tokens(name)) <= set(_tokens(text))
+    if action == "skill_add":
+        if not own or not re.search(r"\b(add|create|new|track|learn)\b", text, re.I):
+            return None
+        planned, target = skill_dates(text, today)
+        return action, {"name": name, "planned_start": planned, "target": target}
+    if _NOT_YET.search(text):
+        return None
+    if action == "skill_log":
+        minutes = minutes_in(text)
+        return action, {"skill": name if own else "",
+                        "minutes": round(minutes) if minutes else None,
+                        "date": day_logged(text, today)}
+    said = [st for st, words in _STATUS_WORDS.items()
+            if re.search(rf"\b({words})\b", text, re.I)]
+    if len(said) != 1:
+        return None
+    return action, {"skill": name if own else "", "status": said[0]}
+
+
+def validate(obj, text: str, today: date | None = None) -> tuple[str, dict] | None:
     """(action, args) from the model's JSON, or None. Strict: anything odd is "none"."""
     if not isinstance(obj, dict) or obj.get("action") not in ACTIONS:
         return None
     action, args = obj["action"], obj.get("args") or {}
     if not isinstance(args, dict):
         return None
+    if action.startswith("skill_"):
+        return _skill_action(action, args, text, today or date.today())
     if action == "timer_start":
         focus = True if re.search(r"\bfocus\b", text, re.I) else (
             False if re.search(r"\btimer\b", text, re.I) else args.get("focus") is not False)
@@ -228,6 +299,8 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
         # a misheard number could approve the wrong card (and a Yes can create real events)
         return _res(False, "I won't answer cards from voice, in case I misheard. Say Yes or No "
                            "in the Inbox tab, with amrit inbox, or on your phone.")
+    if action.startswith("skill_"):
+        return _skill(daemon, action, args, by)
     if action == "timer_start":
         t = daemon.start_timer(args["minutes"], args["label"], args["focus"], by=by)
         kind = "Focus mode" if args["focus"] else "Timer"
@@ -279,6 +352,43 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
             "vol_down": "Turned the volume down a step.", "mute": "Toggled mute.",
             "lock": "Locked the laptop."}
     return _res(True, said[args["key"]])
+
+
+def _skill(daemon, action: str, args: dict, by: str) -> dict:
+    if action == "skill_add":
+        try:
+            s = skills.add(args["name"], planned_start=args["planned_start"], target=args["target"])
+        except skills.SkillError as e:
+            return _res(False, "The skill was not added.", data=str(e))
+        daemon.skill_event(f"added {s['name']}", by)
+        goal = f", target {s['target']}" if s["target"] else ""
+        return _res(True, f"Added the skill, planned start {s['planned_start']}{goal}.",
+                    data=f"{s['name']}: {s['label']}")
+    if action == "skill_status" and by == "voice":
+        return _res(False, "I only add skills and log time by voice, in case I misheard. Change "
+                           "the status in the Skills tab or type it.")
+    all_skills = skills.load()["skills"]
+    query = args["skill"]
+    hits = [s for s in all_skills if s["name"].casefold() == query.casefold()] \
+        or match_title(query, all_skills, "name")
+    listing = ", ".join(s["name"] for s in (hits or all_skills)[:20]) or "no skills yet"
+    if len(hits) != 1:
+        return _res(False, "Several skills match: ask which one." if hits
+                    else "No skill matches that name.", data=listing)
+    try:
+        if action == "skill_status":
+            s = daemon.change_skill(hits[0]["id"], {"status": args["status"]}, by)
+            return _res(True, f"The skill is now {s['status']}.",
+                        data=f"{s['name']}: {s['label']}")
+        if args["minutes"] is None:
+            return _res(False, "No time was logged: ask how many minutes.", data=hits[0]["name"])
+        s = daemon.log_skill_time(hits[0]["id"], args["minutes"], args["date"], trigger=by)
+    except skills.SkillError as e:
+        return _res(False, "Nothing was changed.", data=str(e))
+    streak = skills.overview()["stats"]["streak"]["current"]
+    return _res(True, f"Logged {args['minutes']} minutes for {args['date']}. "
+                      f"Learning streak: {streak} day(s).",
+                data=f"{s['name']}: {skills.duration(s['minutes']['total'])} in total")
 
 
 def _job(daemon, action: str, args: dict, by: str) -> dict:

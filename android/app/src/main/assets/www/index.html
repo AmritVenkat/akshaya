@@ -28,9 +28,10 @@
     </div>
     <main>
       <section id="home" class="screen">
-        <header class="row end"><button id="gear" class="small" aria-label="Settings">&#9881;&#xFE0E; Settings</button></header>
+        <header class="row end"><button id="deckbtn" class="small">&#9638; Deck</button></header>
         <canvas id="robot" aria-label="Amrit" role="img"></canvas>
         <div id="pills" class="row center"></div>
+        <button id="learnhome" type="button" class="card learn" hidden></button>
         <article id="claudehome" class="card claude" hidden>
           <h2>Claude Code</h2>
           <div id="chrows"></div>
@@ -57,7 +58,25 @@
         <p id="deckoff" class="warn" hidden>Update Amrit on the laptop to use the deck.</p>
         <p class="offhint warn" hidden></p>
         <div id="modes"></div>
+        <div id="screenrow" class="tile row" hidden>
+          <span>Screen view</span>
+          <span id="screenchip" class="chip">Off</span>
+          <button id="screentoggle" class="small needs">Turn on</button>
+        </div>
         <div id="deckgrid"></div>
+      </section>
+
+      <section id="skills" class="screen" hidden>
+        <header class="row"><h2>Skills</h2><button id="skilladd" class="small primary needs">+ Add skill</button></header>
+        <p class="offhint warn" hidden></p>
+        <div id="skillsbody"></div>
+      </section>
+
+      <section id="more" class="screen" hidden>
+        <h2>More</h2>
+        <button type="button" class="card menu" data-go="deck"><strong>Control deck</strong><span class="muted">Media, slides, side display, screen view, lock</span></button>
+        <button type="button" class="card menu" data-go="saved"><strong>Recipes and jobs</strong><span class="muted">Saved prompts and things that run by themselves</span></button>
+        <button type="button" class="card menu" data-go="settings"><strong>Settings</strong><span class="muted">Laptop, app version, unpair</span></button>
       </section>
 
       <section id="inbox" class="screen" hidden>
@@ -93,9 +112,9 @@
     <nav>
       <button data-tab="home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M6 10v10h12V10M10 20v-5h4v5"/></svg>Home</button>
       <button data-tab="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>Chat</button>
-      <button data-tab="deck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Deck</button>
+      <button data-tab="skills"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-3 2-4 3-6 0 2 1 3 2 3-1-3 0-6 1-8z"/></svg>Skills</button>
       <button data-tab="inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 14h5l1 2h4l1-2h5"/></svg>Inbox<span id="badge" hidden></span></button>
-      <button data-tab="saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>Recipes</button>
+      <button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
     </nav>
   </div>
   <section id="slides" class="mode" aria-label="Slides" hidden>
@@ -153,23 +172,34 @@
   <section id="screenview" class="mode" aria-label="Laptop screen" hidden>
     <header class="row">
       <span id="screenstate" class="muted" role="status"></span>
+      <span id="screenpill" class="pill on" hidden></span>
+      <button id="screenstop" class="small needs" hidden>Turn off</button>
       <button class="small" data-exit>Exit</button>
     </header>
     <div id="stage">
       <img id="frame" alt="Laptop screen" hidden>
       <div id="screenoff" hidden>
-        <p id="screenoffmsg" class="warn"></p>
-        <p class="muted">On your laptop run:</p>
-        <p><code>amrit deck screen on</code></p>
+        <button id="screenon" class="primary needs">Turn on screen view</button>
+        <p class="muted">Stays on for 30 minutes. Your laptop shows a notice.</p>
+        <p id="screenoffmsg" class="warn" role="alert" hidden></p>
+        <p id="screenfallback" class="muted small-text" hidden>Or on your laptop run <code>amrit deck screen on</code></p>
       </div>
     </div>
   </section>
+
+  <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheettitle" hidden>
+    <div id="sheetbox">
+      <header class="row"><h2 id="sheettitle"></h2><button id="sheetclose" class="small">Close</button></header>
+      <div id="sheetbody"></div>
+    </div>
+  </div>
 
   <div id="toast" role="status" hidden></div>
 
   <script src="robot.js"></script>
   <script src="md.js"></script>
   <script src="deck.js"></script>
+  <script src="skills.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

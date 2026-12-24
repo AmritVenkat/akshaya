@@ -1,14 +1,19 @@
 package com.amrit.app
 
+import android.app.KeyguardManager
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.view.WindowManager
+import androidx.biometric.BiometricManager.Authenticators
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -33,7 +38,8 @@ import java.util.concurrent.ConcurrentHashMap
  * never reaches JavaScript and is never logged.
  *
  * Results come back on the main thread as `window.amrit.onLine(callId, line)`, then
- * `window.amrit.onEnd(callId, errorOrNull)`; pairing ends with `window.amrit.onPair(errorOrNull)`.
+ * `window.amrit.onEnd(callId, errorOrNull)`; pairing ends with `window.amrit.onPair(errorOrNull)`,
+ * the owner check with `window.amrit.onAuth(callId, ok, errorOrNull)`.
  */
 class AmritBridge(private val activity: MainActivity, private val web: WebView) {
     private val store = PairStore(activity.applicationContext)
@@ -48,6 +54,10 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
     private val calls = ConcurrentHashMap<String, Call>()
 
     @Volatile private var closed = false
+
+    // Turning screen view on needs a fresh owner check, enforced here and not only in the page.
+    private var authPending = false                  // main thread only
+    @Volatile private var authGoodUntil = 0L         // elapsedRealtime; one use
 
     private class Failure(val code: String) : IOException(code)
 
@@ -120,8 +130,80 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
 
     @JavascriptInterface
     fun unpair() {
+        authGoodUntil = 0L
         cancelAll()
         store.clear()
+    }
+
+    // ---- owner check -------------------------------------------------------------------
+
+    /**
+     * Fingerprint / face, or the phone's PIN / pattern / password. Errors: "no_lock",
+     * "cancelled", "locked_out", "busy", "unavailable".
+     */
+    @JavascriptInterface
+    fun authenticate(callId: String, reason: String) = activity.runOnUiThread {
+        val secure = activity.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        when {
+            !secure -> onAuth(callId, "no_lock")
+            authPending -> onAuth(callId, "busy")
+            // the prompt is a fragment: it would be dropped silently after the state is saved
+            activity.supportFragmentManager.isStateSaved -> onAuth(callId, "unavailable")
+            else -> prompt(callId, reason)
+        }
+    }
+
+    private fun prompt(callId: String, reason: String) {
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                authPending = false
+                authGoodUntil = SystemClock.elapsedRealtime() + AUTH_VALID_MS
+                onAuth(callId, null)
+            }
+
+            // Final. A finger that does not match is onAuthenticationFailed: the prompt stays.
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                authPending = false
+                onAuth(
+                    callId,
+                    when (errorCode) {
+                        BiometricPrompt.ERROR_USER_CANCELED,
+                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                        BiometricPrompt.ERROR_CANCELED -> "cancelled"
+                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "no_lock"
+                        BiometricPrompt.ERROR_LOCKOUT,
+                        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "locked_out"
+                        else -> "unavailable"
+                    },
+                )
+            }
+        }
+        // Android 10 and older cannot combine BIOMETRIC_STRONG with the screen lock.
+        val biometric =
+            if (Build.VERSION.SDK_INT >= 30) Authenticators.BIOMETRIC_STRONG
+            else Authenticators.BIOMETRIC_WEAK
+        try {
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Amrit")
+                .setSubtitle(reason.take(80))
+                .setAllowedAuthenticators(biometric or Authenticators.DEVICE_CREDENTIAL)
+                .build()
+            authPending = true
+            BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback).authenticate(info)
+        } catch (e: Exception) {
+            authPending = false
+            onAuth(callId, "unavailable")
+        }
+    }
+
+    /** True unless this call turns screen view on without a fresh owner check. */
+    private fun authorized(method: String, paramsJson: String): Boolean {
+        if (method != "deck_screen_set") return true
+        val on = runCatching { JSONObject(paramsJson).opt("on") }.getOrNull()
+        if (on == false) return true    // turning off is always allowed
+        val good = SystemClock.elapsedRealtime() < authGoodUntil
+        authGoodUntil = 0L
+        return good
     }
 
     // ---- phone hardware ----------------------------------------------------------------
@@ -178,6 +260,10 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
 
     @JavascriptInterface
     fun call(callId: String, method: String, paramsJson: String) {
+        if (!authorized(method, paramsJson)) {
+            onEnd(callId, "auth_required")
+            return
+        }
         start(callId, "/v1/call") {
             JSONObject().put("method", method).put("params", JSONObject(paramsJson))
         }
@@ -287,6 +373,9 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
     private fun onPair(error: String?) =
         js("onPair(${error?.let { quote(it) } ?: "null"})")
 
+    private fun onAuth(callId: String, error: String?) =
+        js("onAuth(${quote(callId)},${error == null},${error?.let { quote(it) } ?: "null"})")
+
     private fun quote(s: String): String =
         JSONObject.quote(s).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
@@ -298,5 +387,6 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
     private companion object {
         const val CONNECT_TIMEOUT_MS = 8_000
         const val REPLY_TIMEOUT_MS = 20_000
+        const val AUTH_VALID_MS = 60_000L
     }
 }

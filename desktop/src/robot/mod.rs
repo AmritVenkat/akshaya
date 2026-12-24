@@ -849,6 +849,16 @@ impl Robot {
             self.flash("happy", 2.5);
         }
         let d = &ev["data"];
+        if t == "system" {
+            match d["deck_screen"].as_str() {
+                Some("on") => {
+                    self.face.shield();
+                    self.say("Your phone can see this screen for 30 min. Turn off: amrit deck screen off", 12.0);
+                }
+                Some("off") => self.say("Phone screen view is off.", 4.0),
+                _ => {}
+            }
+        }
         if t == "agent_hook" {
             let human = ev["human"].as_str().unwrap_or(summary).to_string();
             match d["event"].as_str().unwrap_or("") {

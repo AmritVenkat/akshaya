@@ -54,15 +54,25 @@ keyPassword=YOUR_PASSWORD
 ## Control deck (1.1)
 
 The **Deck** tab sends the fixed actions of the `deck` method (media, volume, lock, screen off,
-focus, open window; sleep needs a 1 s hold). Settings moved to the button on Home. Three
+focus, open window; sleep needs a 1 s hold). Settings is under More. Three
 full-screen modes, left with **Exit** or Back:
 
 - **Slides**: Prev / Next halves. Volume up is next, volume down is previous.
 - **Side display**: clock, the next or running event, today's events, the Claude Code panel
   (buzzes once when a session needs your OK), cards, CPU / RAM / battery. Tap for Exit and the
   landscape lock. The screen stays awake. Home shows a small Claude Code card too.
-- **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Turn it on
-  at the laptop first: `amrit deck screen on`.
+- **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Since 1.4,
+  **Turn on screen view** (here or on the Deck row) asks for your fingerprint, face or phone PIN /
+  pattern, then keeps it on for 30 minutes; **Turn off** ends it at once. The phone needs a screen
+  lock. `amrit deck screen on` on the laptop still works.
+
+## Skills (1.5)
+
+Tabs are now Home, Chat, Skills, Inbox and More (Deck, Recipes and jobs, Settings). Deck is also
+one tap away from the button on Home. **Skills** is the learning tracker of
+[docs/SKILLS.md](../docs/SKILLS.md): streak, 26-week heatmap, charts, +15 / +30 / custom logging
+and a details sheet with milestones and links. Offline it shows the last saved list with every
+action disabled; nothing is queued. Home has a small Learning card.
 
 ## Offline (1.2)
 

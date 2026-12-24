@@ -6,6 +6,7 @@
       content="default-src 'none'; script-src 'self' file: qrc:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' file:; connect-src 'none'">
 <title>Amrit</title>
 <link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="skills.css">
 </head>
 <body>
 
@@ -205,6 +206,35 @@
     <div class="scroll" id="vault"></div>
   </section>
 
+  <!-- Skills -->
+  <section class="view" id="view-skills">
+    <header class="head">
+      <h1>Skills</h1>
+      <p class="sub">What you're learning, and the time you put in. Also on your phone.</p>
+      <div class="head-actions"><button class="chip" id="skNew"><i>&#xE710;</i>Add skill</button></div>
+    </header>
+    <div class="scroll sk-scroll">
+      <form class="hud sk-add" id="skAdd" hidden>
+        <h2>New skill</h2>
+        <div class="sk-add-grid">
+          <label class="field">Name<input id="skAddName" maxlength="80" required autocomplete="off" placeholder="Rust"></label>
+          <label class="field">Why<input id="skAddWhy" maxlength="300" autocomplete="off" placeholder="systems and CLI tools"></label>
+          <label class="field">Planned start<input id="skAddStart" type="date"></label>
+          <label class="field">Target (optional)<input id="skAddTarget" type="date"></label>
+        </div>
+        <div class="actions">
+          <button class="btn yes" type="submit" id="skAddGo">Add skill</button>
+          <button class="btn ghost" type="button" id="skAddCancel">Cancel</button>
+        </div>
+      </form>
+      <div id="skillsBody"></div>
+    </div>
+    <div id="skShade" hidden></div>
+    <aside id="skDrawer" role="dialog" aria-label="Skill details" hidden></aside>
+    <div id="skToast" role="status" hidden></div>
+    <div id="skTip" hidden></div>
+  </section>
+
   <!-- Access -->
   <section class="view" id="view-access">
     <header class="head">
@@ -222,6 +252,7 @@
   <button class="tab" data-tab="activity" role="tab"><i>&#xE81C;</i><span>Activity</span></button>
   <button class="tab" data-tab="inbox" role="tab"><i>&#xE715;</i><span>Inbox</span><b class="count" id="inboxCount" hidden></b></button>
   <button class="tab" data-tab="today" role="tab"><i>&#xE787;</i><span>Forecast</span></button>
+  <button class="tab" data-tab="skills" role="tab"><i>&#xE7BE;</i><span>Skills</span></button>
   <button class="tab" data-tab="profile" role="tab"><i>&#xE77B;</i><span>Profile</span></button>
   <button class="tab" data-tab="vault" role="tab"><i>&#xE8B7;</i><span>Vault</span></button>
   <button class="tab" data-tab="access" role="tab"><i>&#xE8D7;</i><span>Access</span></button>
@@ -234,6 +265,7 @@
 <script src="core.js"></script>
 <script src="profile.js"></script>
 <script src="vault.js"></script>
+<script src="skills.js"></script>
 <script src="panel.js"></script>
 <script src="intro.js"></script>
 </body>

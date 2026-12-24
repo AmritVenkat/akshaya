@@ -137,6 +137,7 @@ function showTab(name) {
   if (name === "access") loadAccess();
   if (name === "profile") loadProfile();
   if (name === "vault") loadVault();
+  if (name === "skills") loadSkills();
   if (name === "core") { Core.kick(); CoreHud.start(); }
   if (name === "chat") setTimeout(() => $("#input").focus(), 0);
 }
@@ -757,6 +758,7 @@ function wire() {
   });
   wireProfile();
   wireVault();
+  wireSkills();
   $("#privacy").addEventListener("change", (e) => call("privacy", { on: e.target.checked }, () => {
     if ($("#view-access").classList.contains("on")) loadAccess();
   }));

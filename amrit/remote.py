@@ -13,6 +13,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -22,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from amrit import __version__, config
+from amrit import __version__, config, skills
 from amrit.naming import bot_name
 from amrit.redact import redact
 
@@ -30,7 +31,9 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 REMOTE_ALLOWED = frozenset({
     "status", "robot_state", "brief", "chat", "chat_end", "inbox", "decide", "recipe_list",
     "recipe_run", "job_list", "job_pause", "job_resume", "job_run", "timer", "morning", "watch",
-    "log", "deck", "deck_state", "deck_screen",
+    "log", "deck", "deck_state", "deck_screen", "deck_screen_set", "skill_list", "skill_add",
+    "skill_update", "skill_delete", "skill_log", "skill_unlog", "skill_plan", "skill_milestone",
+    "skill_resource",
 })
 # polled every few seconds by the phone: one log line a minute, not one per call
 POLLED = frozenset({"deck_state", "deck_screen"})
@@ -176,6 +179,8 @@ def remote_params(method: str, p: dict) -> dict:
         raw = p.get("messages")
         return [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
 
+    if method.startswith("skill_"):
+        return _skill_params(method, p)
     if method == "chat":
         task = p.get("task")
         return {"messages": messages(), "trigger": "app",
@@ -217,7 +222,65 @@ def remote_params(method: str, p: dict) -> dict:
         return {"action": str(p.get("action", "")), "confirm": p.get("confirm") is True}
     if method == "deck_screen":
         return {"max_width": number("max_width", 960, 320, 1280)}
+    if method == "deck_screen_set":
+        return {"on": p.get("on") is True}
     return {}   # status, robot_state, recipe_list, job_list, deck_state
+
+
+def _skill_params(method: str, p: dict) -> dict:
+    """Strict: the types and lengths of docs/SKILLS.md, checked here and again in skills.py."""
+    out: dict = {"trigger": "app"}
+    if method == "skill_list":
+        return {}
+
+    def ident(key: str, letter: str) -> str:
+        value = p.get(key)
+        if not isinstance(value, str) or not re.fullmatch(letter + r"\d{1,6}", value):
+            raise ValueError(f"bad {key}")
+        return value
+
+    def words(key: str, limit: int, required: bool = False) -> None:
+        if required or p.get(key) is not None:
+            skills.text(p.get(key), key, limit, required)
+            out[key] = p[key]
+
+    def when(key: str, required: bool = False) -> None:
+        if required or p.get(key) not in (None, ""):
+            out[key] = skills.day(p.get(key), key).isoformat()
+
+    if method != "skill_add":
+        out["id"] = ident("id", "s")
+    if method in ("skill_add", "skill_update"):
+        words("name", skills.MAX_NAME, method == "skill_add")
+        words("why", skills.MAX_WHY)
+        when("planned_start")
+        when("target")
+        if method == "skill_update":
+            if "target" in p and p["target"] in (None, ""):
+                out["target"] = None          # clears it
+            if p.get("status") is not None:
+                if p["status"] not in skills.STATUSES:
+                    raise ValueError("bad status")
+                out["status"] = p["status"]
+    elif method == "skill_log":
+        out["minutes"] = skills.minutes_value(p.get("minutes"))
+        when("date")
+        words("note", skills.MAX_NOTE)
+    elif method == "skill_unlog":
+        when("date", True)
+    elif method == "skill_plan":
+        out["replace"] = p.get("replace") is True
+    elif method == "skill_milestone":
+        if not isinstance(p.get("done"), bool):
+            raise ValueError("done must be true or false")
+        out.update(milestone_id=ident("milestone_id", "m"), done=p["done"])
+    elif method == "skill_resource":
+        if p.get("remove_url") is not None:
+            out["remove_url"] = skills.url(p["remove_url"])
+        else:
+            words("title", skills.MAX_TITLE, True)
+            out["url"] = skills.url(p.get("url"))
+    return out
 
 
 class RemoteLink:

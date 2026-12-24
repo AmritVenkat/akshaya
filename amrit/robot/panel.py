@@ -34,7 +34,9 @@ ALLOWED = {"chat", "inbox", "decide", "brief", "morning", "local", "tasks", "cal
            "google_changed", "chat_end", "access", "google_logout",
            "profile_get", "profile_save", "vault_list", "vault_update", "vault_remove",
            "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change", "job_list",
-           "job_pause", "job_resume", "job_delete", "job_run"}
+           "job_pause", "job_resume", "job_delete", "job_run",
+           "skill_list", "skill_add", "skill_update", "skill_delete", "skill_log", "skill_unlog",
+           "skill_plan", "skill_milestone", "skill_resource"}
 # vault_add and vault_open are not here: files are only ever picked with the Windows file
 # dialog (vaultAdd), and decrypted paths are handled in Python (openVault), never by the page.
 

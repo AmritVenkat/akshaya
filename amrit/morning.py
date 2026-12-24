@@ -16,7 +16,7 @@ import json
 from datetime import date, datetime
 from typing import Awaitable, Callable
 
-from amrit import config, feeds
+from amrit import config, feeds, skills
 from amrit.approvals import Approvals, dedupe_key
 from amrit.hub import ConnectorError, Hub
 from amrit.llm import ModelError
@@ -188,7 +188,8 @@ class Morning:
         for h in self.countdown(today):
             if h["days_left"] <= 7:
                 out.append(f"🏁 {h['name']}: {h['days_left']} day(s) to submit.")
-        return out[:7]
+        learning = skills.morning_line(today) if self.cfg.skills_nudges else None
+        return ([learning] if learning else []) + out[:6 if learning else 7]
 
     async def today(self, emit: Emit) -> list[str]:
         out = []

@@ -417,6 +417,23 @@ A run is a fresh conversation through the normal chat, so changes still need a Y
 Up to 50 recipes of 1000 characters each, stored in `~/.amrit/recipes.json`.
 Turn offers off with `[recipes] offer = false`; `min_tools` sets the threshold.
 
+## Skills
+
+A list of things you want to learn, with the time you put in. It lives on the laptop
+(`~/.amrit/skills.json`) and the window and the phone app edit the same list
+([contract](docs/SKILLS.md)).
+
+- Each skill is planned, learning, paused or done, with a planned start and an optional target:
+  "Planned 12 days ago, not started", "Day 9 of learning · 21 days to target".
+- Log time, keep a daily streak, and see a 26-week heatmap, the last 14 days and this week by
+  skill. "Make a plan" writes 5-8 milestones with the quick model (the local one in local-only
+  mode).
+- In chat: "add skill Docker, start next monday, target march 1", "log 30 min rust", "pause
+  docker", "what's my streak", "how much time did I spend on rust". Telegram: `/skills`,
+  `/log 30 rust`.
+- One nudge a day at most: a line in the Morning Drop when something is slipping, and at 19:00
+  if a streak would end tonight (`[skills] nudges`, `nudge_hour`; not in local-only or focus).
+
 ## Recurring jobs
 
 A job runs a recipe, or a plain request, on a schedule and sends you the answer.

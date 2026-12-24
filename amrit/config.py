@@ -188,6 +188,12 @@ port = 8765
 # Change it with: amrit deck screen on|off (no restart needed)
 screen_view = false
 
+[skills]
+# Learning tracker. A nudge at most once a day: in the Morning Drop, and at nudge_hour (0-23,
+# -1 = never) when a streak of 2+ days would end tonight. Not in local-only or focus mode.
+nudges = true
+nudge_hour = 19
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -308,6 +314,8 @@ class Config:
     jobs_catch_up_hours: float = 2
     remote_enabled: bool = True
     remote_port: int = 8765
+    skills_nudges: bool = True
+    skills_nudge_hour: int = 19
     raw: dict = field(default_factory=dict)
 
 
@@ -417,7 +425,10 @@ def load() -> Config:
     routes.update({k: list(v) for k, v in r.items() if isinstance(v, list)})
     budgets = dict(DEFAULT_BUDGETS)
     budgets.update({k: int(v) for k, v in raw.get("budgets", {}).items()})
+    sk = raw.get("skills", {})
     return Config(
+        skills_nudges=bool(sk.get("nudges", True)),
+        skills_nudge_hour=int(sk.get("nudge_hour", 19)),
         groq_model=m.get("groq", Config.groq_model),
         groq_fast_model=m.get("groq_fast", Config.groq_fast_model),
         gemini_model=m.get("gemini", Config.gemini_model),

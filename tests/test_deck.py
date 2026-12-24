@@ -129,7 +129,7 @@ def test_deck_state_shape_and_calendar_is_asked_once(monkeypatch):
         await asyncio.sleep(0.2)
         msg = await client.call("deck_state")
         assert set(msg) == {"type", "time", "date", "cpu", "ram", "battery", "timer", "pending",
-                            "next_event", "today", "claude", "privacy", "screen_view",
+                            "next_event", "today", "claude", "privacy", "screen_view", "screen_until",
                             "activity"}
         assert msg["type"] == "deck_state" and isinstance(msg["cpu"], int)
         assert set(msg["ram"]) == {"used_gb", "total_gb", "pct"}
@@ -274,3 +274,33 @@ def test_desktop_launch_with_panel(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop_ctl.subprocess, "Popen", lambda args, **kw: seen.append(args[1:]))
     assert desktop_ctl.launch(panel=True) == exe
     assert seen == [["--panel"]]
+
+
+def test_phone_turns_screen_view_on_for_30_minutes():
+    async def fn(d):
+        now = [1_000_000.0]
+        d.deck.wall = lambda: now[0]
+        assert (await client.call("deck_screen"))["type"] == "error"          # off by default
+        r = await client.call("deck_screen_set", {"on": True})
+        assert r["on"] is True and r["until"] == 1_000_000 + 1800 and r["laptop_setting"] is False
+        d.deck._frame_at.clear()
+        assert (await client.call("deck_screen", {"max_width": 320}))["type"] == "deck_screen"
+        now[0] += 1801                                                          # expired
+        d.deck._frame_at.clear()
+        assert (await client.call("deck_screen"))["type"] == "error"
+        config.set_deck_screen_view(True)                                       # laptop "on"
+        r = await client.call("deck_screen_set", {"on": False})                 # phone "off" wins
+        assert r["on"] is False and config.deck_screen_view() is False
+        d.router.set_privacy(True)
+        assert (await client.call("deck_screen_set", {"on": True}))["type"] == "error"
+        logged = (await client.call("log", {"type": "system"}))["events"]
+        assert any("phone screen view on" in e["summary"] for e in logged)
+
+    run(fn)
+
+
+def test_screen_set_is_on_the_phone_link_with_only_on_param():
+    from amrit.remote import REMOTE_ALLOWED, remote_params
+    assert "deck_screen_set" in REMOTE_ALLOWED
+    assert remote_params("deck_screen_set", {"on": True, "minutes": 999}) == {"on": True}
+    assert remote_params("deck_screen_set", {"on": "yes"}) == {"on": False}
