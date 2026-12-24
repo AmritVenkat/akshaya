@@ -118,6 +118,28 @@ class Approvals:
                 "UPDATE cards SET status='expired' WHERE status='pending' AND created < ?",
                 (time.time() - days * 86400,)).rowcount
 
+    def expire_past_deadline(self, today: str, kinds: tuple[str, ...] = ("hackathon",)) -> list[str]:
+        """Close waiting cards whose deadline (YYYY-MM-DD) is before `today` (the deadline day
+        itself still counts). Returns their titles. They keep their dedupe key, so the scout
+        never brings the same one back."""
+        with self._lock, self._db:
+            rows = self._db.execute(
+                "SELECT id, title, payload FROM cards WHERE status='pending' AND kind IN (%s)"
+                % ",".join("?" * len(kinds)), kinds).fetchall()
+            gone = []
+            for cid, title, payload in rows:
+                try:
+                    deadline = str(json.loads(payload).get("deadline") or "")[:10]
+                except (ValueError, AttributeError):
+                    continue
+                if len(deadline) == 10 and deadline[4] == "-" and deadline < today:
+                    self._db.execute(
+                        "UPDATE cards SET status='expired', decided=?, decided_by='deadline', "
+                        "result=? WHERE id=? AND status='pending'",
+                        (time.time(), f"deadline {deadline} passed", cid))
+                    gone.append(title)
+            return gone
+
     def decisions(self, kind: str, limit: int = 15) -> list[dict]:
         """Recent Yes/No answers, newest first: the taste signal for ranking."""
         with self._lock:

@@ -242,3 +242,17 @@ def test_local_only_mode_skips_web_search(monkeypatch):
     res = asyncio.run(Scout(cfg, router, ks, ap, mem, hub, log).run("you", dry_run=True))
     assert searched == []                      # nothing left the laptop
     assert any("local-only" in n for n in res["notes"])
+
+
+def test_hackathon_cards_expire_after_their_deadline():
+    _, log, _, _, _, ap, _, _ = setup()
+    old = ap.add("hackathon", "Old Hack", {"deadline": "2026-12-21"}, "h-old")
+    today = ap.add("hackathon", "Today Hack", {"deadline": "2026-12-24"}, "h-today")
+    none = ap.add("hackathon", "No Date Hack", {}, "h-none")
+    task = ap.add("task", "Old task", {"deadline": "2026-12-01"}, "t-old")
+    assert ap.expire_past_deadline("2026-12-24") == ["Old Hack"]
+    assert ap.get(old)["status"] == "expired" and ap.get(old)["decided_by"] == "deadline"
+    assert {c["id"] for c in ap.list()} == {today, none, task}
+    assert ap.add("hackathon", "Old Hack", {}, "h-old") is None    # never comes back
+    assert ap.expire_past_deadline("2026-12-24") == []
+    log.close()

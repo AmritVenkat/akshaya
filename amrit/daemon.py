@@ -173,6 +173,13 @@ class Daemon:
         while True:
             try:
                 self.approvals.expire_old(14)
+                from datetime import date
+                gone = self.approvals.expire_past_deadline(date.today().isoformat())
+                if gone:
+                    self.log.emit("system", f"inbox: cleared {len(gone)} card"
+                                  f"{'s' * (len(gone) != 1)} past their deadline: "
+                                  + ", ".join(gone[:5]) + (" ..." if len(gone) > 5 else ""),
+                                  trigger="schedule")
                 # the Morning Drop replaces the old brief push; _due also catches up when the
                 # laptop was off or asleep at that hour (it fires on the first check after it)
                 if self._due("morning", self.cfg.morning_hour):
