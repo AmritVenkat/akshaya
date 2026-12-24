@@ -26,6 +26,17 @@ class ConnectorError(RuntimeError):
     pass
 
 
+class MailList(list):
+    """Merged mail; `errors` names the accounts that could not be read."""
+
+    def __init__(self, mails=(), errors=()):
+        super().__init__(mails)
+        self.errors = list(errors)
+
+
+MAIL_CAP = 40   # most mails returned once several accounts are merged
+
+
 class Hub:
     def __init__(self, cfg: config.Config, keys: KeyStore, log: EventLog):
         self.cfg = cfg
@@ -91,11 +102,42 @@ class Hub:
         return await self._run("leetcode", f"leetcode.profile {user}", fetch, emit=emit,
                                force=force)
 
+    def _mail_accounts(self) -> list[str]:
+        extras = [r["label"] for r in gg.extra_accounts()]
+        if not extras:   # only the main one: a missing sign-in is reported by the search itself
+            return [gg.MAIN]
+        return ([gg.MAIN] if gg.is_connected() else []) + extras
+
     async def mail(self, query: str | None = None, n: int = 10, emit: Emit | None = None,
-                   force: bool = False) -> list[dict]:
+                   force: bool = False, account: str | None = None) -> MailList:
+        """Search every connected Gmail account (or one), newest first. `n` is per account.
+        One account failing does not fail the others; ConnectorError only if all do."""
         q = query or self.cfg.mail_query
-        return await self._run(f"mail:{q}:{n}", f'gmail.search "{q}"', gg.gmail_search, q, n,
-                               emit=emit, force=force)
+        labels = [account] if account else self._mail_accounts()
+
+        def one(label: str):
+            extra = label != gg.MAIN
+            args = (q, n, label) if extra else (q, n)
+            name = f'gmail.search "{q}"' + (f" [{label}]" if extra else "")
+            return self._run(f"mail:{q}:{n}:{label}", name, gg.gmail_search, *args,
+                             emit=emit, force=force)
+
+        results = await asyncio.gather(*(one(x) for x in labels), return_exceptions=True)
+        mails: list[dict] = []
+        errors: list[str] = []
+        for label, res in zip(labels, results):
+            if isinstance(res, ConnectorError):
+                errors.append(f"gmail account '{label}' unavailable: {res}" if len(labels) > 1
+                              else str(res))
+            elif isinstance(res, BaseException):
+                raise res
+            else:
+                mails.extend({**m, "account": label} for m in res)
+        if len(errors) == len(labels):
+            raise ConnectorError("; ".join(errors))
+        if len(labels) > 1:
+            mails = sorted(mails, key=lambda m: -m.get("t", 0))[:min(MAIL_CAP, n * len(labels))]
+        return MailList(mails, errors)
 
     async def calendar(self, days: int = 7, emit: Emit | None = None,
                        force: bool = False) -> list[dict]:

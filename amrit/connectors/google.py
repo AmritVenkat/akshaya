@@ -3,6 +3,9 @@
   * client file: ~/.amrit/credentials.json (downloaded from Google Cloud, never in the repo)
   * sign-in: `amrit google login` opens your browser once; the refresh token goes into the
     OS keyring, not a token.json file
+  * extra accounts (`amrit google login --account hack`) are read-only mail: keyring user
+    "google:oauth:<label>", gmail.readonly only; ~/.amrit/google_accounts.json lists the
+    labels and addresses (no secrets). Calendar, Tasks and drafts stay on the main account
   * while the OAuth app is in Testing, Google expires the sign-in after 7 days; Amrit then
     raises NeedsLogin and tells you to run `amrit google login` again
 
@@ -14,6 +17,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import re
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -30,6 +35,11 @@ SCOPES = [
 SERVICE = "amrit-agent"
 LEGACY_SERVICES = ("akshaya-agent", "buddy-agent")   # older names: copied to SERVICE on first use
 KEYRING_USER = "google:oauth"
+EXTRA_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]   # least privilege
+MAIN = "main"
+LABEL = re.compile(r"[a-z0-9-]{1,20}")
+TEST_USER_HINT = ("If your OAuth app is in Testing mode, add this Gmail address as a Test user: "
+                  "Google Cloud Console → Google Auth Platform → Audience → Test users.")
 
 
 class NeedsLogin(RuntimeError):
@@ -46,31 +56,120 @@ def _keyring():
     return keyring
 
 
-def login() -> str:
+# ---- accounts ----------------------------------------------------------------
+
+def extra_label(account: str | None) -> str | None:
+    """None for the main account, else the checked label of an extra one."""
+    if account in (None, "", MAIN):
+        return None
+    if not LABEL.fullmatch(account):
+        raise NeedsLogin("Account names are 1-20 characters: a-z, 0-9 and '-'.")
+    return account
+
+
+def _keyring_user(account: str | None) -> str:
+    label = extra_label(account)
+    return f"{KEYRING_USER}:{label}" if label else KEYRING_USER
+
+
+def _login_cmd(account: str | None) -> str:
+    label = extra_label(account)
+    return "amrit google login" + (f" --account {label}" if label else "")
+
+
+def index_file() -> Path:
+    return config.home() / "google_accounts.json"
+
+
+def _rows() -> list[dict]:
+    try:
+        data = json.loads(index_file().read_text(encoding="utf-8"))
+        return [{"label": r["label"], "email": str(r.get("email") or "")} for r in data
+                if LABEL.fullmatch(str(r.get("label") or ""))]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
+def _set_row(label: str, email: str | None) -> None:
+    """Add or replace one row of the index; email=None removes it."""
+    from amrit.daemon import _owner_only
+
+    rows = [r for r in _rows() if r["label"] != label]
+    if email is not None:
+        rows.append({"label": label, "email": email if "@" in email else ""})
+    config.ensure_home()
+    tmp = index_file().with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows), encoding="utf-8")
+    os.replace(tmp, index_file())
+    _owner_only(index_file())
+
+
+def extra_accounts() -> list[dict]:
+    return [r for r in _rows() if r["label"] != MAIN]
+
+
+def accounts() -> list[dict]:
+    """Every connected account, main first: [{"label", "email"}]."""
+    out = []
+    if is_connected():
+        email = next((r["email"] for r in _rows() if r["label"] == MAIN), "")
+        out.append({"label": MAIN, "email": email})
+    return out + extra_accounts()
+
+
+def remember_main_email() -> None:
+    """Sign-ins made before the index existed have no address saved: ask Gmail once."""
+    if is_connected() and not any(r["label"] == MAIN and r["email"] for r in _rows()):
+        try:
+            _set_row(MAIN, account())
+        except Exception:
+            pass
+
+
+def login(account: str | None = None) -> str:
     """Interactive browser sign-in. Run from the CLI, not the daemon."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
+    if account == MAIN:
+        raise NeedsLogin("'main' is your main account: run amrit google login (no --account).")
+    label = extra_label(account)
     f = client_file()
     if not f.exists():
         raise NeedsLogin(f"Put your OAuth client file at {f} first (Desktop app type).")
-    flow = InstalledAppFlow.from_client_secrets_file(str(f), SCOPES)
+    scopes = EXTRA_SCOPES if label else SCOPES
+    flow = InstalledAppFlow.from_client_secrets_file(str(f), scopes)
+    # an extra account must not silently pick the one the browser is already signed in to
+    extra = {"prompt": "select_account consent"} if label else {}
     creds = flow.run_local_server(port=0, open_browser=True,
                                   authorization_prompt_message="Opening your browser to sign in to Google…",
-                                  success_message=f"{bot_name()} is connected. You can close this tab.")
+                                  success_message=f"{bot_name()} is connected. You can close this tab.",
+                                  **extra)
     if not creds.refresh_token:
         raise NeedsLogin(f"Google returned no refresh token; remove {bot_name()}'s access at "
-                         "myaccount.google.com/permissions and log in again.")
-    _keyring().set_password(SERVICE, KEYRING_USER, json.dumps(
-        {"refresh_token": creds.refresh_token, "scopes": list(creds.scopes or SCOPES)}))
-    return _whoami(creds)
+                         f"myaccount.google.com/permissions and run {_login_cmd(label)} again.")
+    email = _whoami(creds)
+    if label:
+        remember_main_email()
+        same = next((r["label"] for r in accounts()
+                     if r["label"] != label and r["email"] and r["email"] == email), None)
+        if same:
+            raise NeedsLogin(f"{email} is already connected as '{same}'. Run "
+                             f"{_login_cmd(label)} again and pick the other address.")
+    saved_scopes = scopes if label else list(creds.scopes or SCOPES)
+    _keyring().set_password(SERVICE, _keyring_user(label), json.dumps(
+        {"refresh_token": creds.refresh_token, "scopes": saved_scopes}))
+    _set_row(label or MAIN, email)
+    return email
 
 
-def logout() -> None:
-    for service in (SERVICE, *LEGACY_SERVICES):
+def logout(account: str | None = None) -> None:
+    label = extra_label(account)
+    for service in (SERVICE,) if label else (SERVICE, *LEGACY_SERVICES):
         try:
-            _keyring().delete_password(service, KEYRING_USER)
+            _keyring().delete_password(service, _keyring_user(label))
         except Exception:
             pass
+    _set_row(label or MAIN, None)
 
 
 def read_secret(user: str) -> str | None:
@@ -96,14 +195,16 @@ def is_connected() -> bool:
     return bool(_saved())
 
 
-def credentials():
+def credentials(account: str | None = None):
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
-    raw = _saved()
+    label = extra_label(account)
+    raw = read_secret(_keyring_user(label)) if label else _saved()
     if not raw:
-        raise NeedsLogin("Google isn't connected. Run: amrit google login")
+        what = f"Google account '{label}'" if label else "Google"
+        raise NeedsLogin(f"{what} isn't connected. Run: {_login_cmd(label)}")
     f = client_file()
     if not f.exists():
         raise NeedsLogin(f"OAuth client file missing: {f}")
@@ -118,7 +219,7 @@ def credentials():
         creds.refresh(Request())
     except RefreshError as e:
         raise NeedsLogin("Google sign-in expired (Testing apps last 7 days). "
-                         "Run: amrit google login") from e
+                         f"Run: {_login_cmd(label)}") from e
     return creds
 
 
@@ -135,14 +236,19 @@ def _whoami(creds) -> str:
         return "connected"
 
 
-def account() -> str:
-    return _whoami(credentials())
+def account(account: str | None = None) -> str:
+    return _whoami(credentials(account))
 
 
 # ---- Gmail -----------------------------------------------------------------
 
-def gmail_search(query: str, max_results: int = 10) -> list[dict]:
-    g = _svc("gmail", "v1")
+def _gmail(account: str | None):
+    label = extra_label(account)
+    return _svc("gmail", "v1", credentials(label)) if label else _svc("gmail", "v1")
+
+
+def gmail_search(query: str, max_results: int = 10, account: str | None = None) -> list[dict]:
+    g = _gmail(account)
     ids = g.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
     out = []
     for m in ids.get("messages", []):
@@ -156,12 +262,14 @@ def gmail_search(query: str, max_results: int = 10) -> list[dict]:
             "unread": "UNREAD" in msg.get("labelIds", []),
             "important": "IMPORTANT" in msg.get("labelIds", []),
             "t": int(msg.get("internalDate", 0)) / 1000,
+            "account": account or MAIN,
         })
     return out
 
 
-def gmail_body(msg_id: str, max_chars: int = 6000) -> str:
-    g = _svc("gmail", "v1")
+def gmail_body(msg_id: str, max_chars: int = 6000, account: str | None = None) -> str:
+    """`account` is the mail's own "account": message ids only work in their mailbox."""
+    g = _gmail(account)
     msg = g.users().messages().get(userId="me", id=msg_id, format="full").execute()
 
     def walk(part) -> str:
@@ -253,8 +361,21 @@ def create_task(title: str, notes: str = "", due: str | None = None) -> str:
 # ---- prompt text ---------------------------------------------------------------
 
 def mail_text(mails: list[dict]) -> str:
-    return "\n".join(f"- {'[unread] ' if m['unread'] else ''}{m['from'][:40]} | {m['subject'][:80]}"
-                     f" | {m['snippet'][:140]}" for m in mails) or "No matching mail."
+    # say which mailbox each one is in, once more than the main account is involved
+    used = {m.get("account", MAIN) for m in mails}
+    emails = {r["label"]: r["email"] for r in _rows()} if used - {MAIN} else {}
+
+    def box(m: dict) -> str:
+        if not used - {MAIN}:
+            return ""
+        label = m.get("account", MAIN)
+        return f"[{label}{' ' + emails[label] if emails.get(label) else ''}] "
+
+    lines = [f"- {box(m)}{'[unread] ' if m['unread'] else ''}{m['from'][:40]} | {m['subject'][:80]}"
+             f" | {m['snippet'][:140]}" for m in mails] or ["No matching mail."]
+    # an account that could not be read (see hub.MailList) is said, not silently left out
+    lines += [f"({e})" for e in getattr(mails, "errors", [])]
+    return "\n".join(lines)
 
 
 def calendar_text(events: list[dict]) -> str:

@@ -679,6 +679,14 @@ class Daemon:
             google = health = False
         keys = {p: sum(1 for k in self.keys.list(p) if k.available)
                 for p in ("groq", "gemini", "tavily", "brave", "github")}
+        try:
+            mailboxes = gg.accounts()
+        except Exception:
+            mailboxes = []
+        if mailboxes:
+            lines.append("Gmail accounts: " + ", ".join(
+                a["label"] + (f" ({a['email']})" if a["email"] else "") for a in mailboxes)
+                + ". Extra accounts are mail-only and read-only.")
         lines.append("Accounts: Google (Gmail/Calendar/Tasks) " + ("connected" if google else "not connected")
                      + "; Google Health " + ("connected" if health else "not connected")
                      + "; GitHub " + ("connected" if keys["github"] else "no token")
@@ -1279,7 +1287,8 @@ class Daemon:
 
     async def _m_mail(self, params, send, reader) -> None:
         await self._connector(send, "mail", lambda e: self.hub.mail(
-            params.get("query"), int(params.get("n", 15)), e, params.get("force")))
+            params.get("query"), int(params.get("n", 15)), e, params.get("force"),
+            params.get("account")))
 
     async def _m_calendar(self, params, send, reader) -> None:
         await self._connector(send, "calendar", lambda e: self.hub.calendar(

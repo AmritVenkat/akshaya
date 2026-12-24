@@ -111,6 +111,8 @@ def checks() -> list[tuple[str, str, str, str]]:
         else:
             add(WARN, "google", "not set up (Gmail, Calendar, Tasks)",
                 "save the OAuth client as ~/.amrit/credentials.json, then amrit google login")
+        for a in gg.extra_accounts():
+            add(OK, f"google.{a['label']}", f"{a['email'] or 'connected'} (mail only)")
     except Exception as e:
         add(WARN, "google", str(e)[:80])
 

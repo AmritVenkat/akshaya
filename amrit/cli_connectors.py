@@ -93,24 +93,65 @@ def leetcode_cmd(force: bool) -> int:
     return 0
 
 
-def google_cmd(action: str) -> int:
+def _google_changed() -> None:
+    try:
+        asyncio.run(client.call("google_changed"))
+    except client.DaemonNotRunning:
+        pass
+
+
+def google_cmd(action: str, account: str | None = None) -> int:
     from amrit.connectors import google as gg
 
+    try:
+        label = gg.extra_label(account)
+    except gg.NeedsLogin as e:
+        err.print(f"[red]✖ {e}[/]")
+        return 1
     if action == "login":
+        if label:
+            console.print(f"Account '{label}' gets [bold]read-only mail access[/] (gmail.readonly): "
+                          "no sending, drafts, calendar or tasks.")
+            console.print(gg.TEST_USER_HINT, style="dim", markup=False)
         try:
-            who = gg.login()
+            who = gg.login(account)
         except gg.NeedsLogin as e:
             err.print(f"[red]✖ {e}[/]")
             return 1
-        console.print(f"[green]✔ Google connected:[/] {who}. Token saved in Windows Credential Manager.")
-        try:
-            asyncio.run(client.call("google_changed"))
-        except client.DaemonNotRunning:
-            pass
+        except Exception as e:
+            err.print(f"✖ Google sign-in failed: {type(e).__name__}: {str(e)[:160]}", markup=False)
+            if "access_denied" in str(e).lower() or "accessdenied" in type(e).__name__.lower():
+                err.print(gg.TEST_USER_HINT, markup=False)
+            return 1
+        console.print(f"[green]✔ Google connected:[/] {who}" + (f" as '{label}'" if label else "")
+                      + ". Token saved in Windows Credential Manager.")
+        _google_changed()
         return 0
     if action == "logout":
-        gg.logout()
-        console.print("Google disconnected. Also remove access at myaccount.google.com/permissions.")
+        gg.logout(label)
+        _google_changed()
+        what = f"Google account '{label}'" if label else "Google"
+        console.print(f"{what} disconnected. Also remove access at myaccount.google.com/permissions.")
+        return 0
+    if action == "accounts":
+        gg.remember_main_email()
+        found = gg.accounts()
+        if not found:
+            console.print("[yellow]![/] Not signed in. Run: [bold]amrit google login[/]")
+            return 1
+        for a in found:
+            scope = "Gmail, Calendar, Tasks" if a["label"] == gg.MAIN else "mail only, read-only"
+            console.print(f"  {a['label']:<20}  {a['email'] or '(address unknown)'}  ({scope})",
+                          markup=False)
+        return 0
+    if label:
+        try:
+            with console.status("Checking Google…"):
+                who = gg.account(label)
+        except gg.NeedsLogin as e:
+            err.print(f"[red]✖ {e}[/]")
+            return 1
+        console.print(f"[green]✔ Google account '{label}' connected:[/] {who}")
         return 0
     if not gg.client_file().exists():
         console.print(f"[yellow]![/] OAuth client file missing: {gg.client_file()}")
@@ -138,7 +179,9 @@ def mail_cmd(query: list[str], n: int, force: bool) -> int:
     for m in mails:
         when = datetime.fromtimestamp(m["t"]).strftime("%d %b %H:%M")
         dot = "[bold cyan]●[/] " if m["unread"] else "  "
-        console.print(f"{dot}[dim]{when}[/]  [bold]{m['from'][:30]}[/]  {m['subject'][:70]}",
+        box = m.get("account", "main")
+        tag = f"[magenta]{box}[/] " if box != "main" else ""
+        console.print(f"{dot}[dim]{when}[/]  {tag}[bold]{m['from'][:30]}[/]  {m['subject'][:70]}",
                       markup=True)
         console.print(f"     {m['snippet'][:110]}", style="dim", markup=False)
     return 0
@@ -413,7 +456,9 @@ def add_parsers(sub) -> None:
     lc = sub.add_parser("leetcode", help="streak, weak topics, next problem")
     lc.add_argument("--force", action="store_true")
     go = sub.add_parser("google", help="connect Gmail, Calendar and Tasks")
-    go.add_argument("action", nargs="?", default="status", choices=["login", "logout", "status"])
+    go.add_argument("action", nargs="?", default="status",
+                    choices=["login", "logout", "status", "accounts"])
+    go.add_argument("--account", help="an extra, mail-only Gmail account, e.g. hack")
     m = sub.add_parser("mail", help="important unread mail (or a Gmail search)")
     m.add_argument("query", nargs="*", help='Gmail search, e.g. "hackathon newer_than:7d"')
     m.add_argument("-n", type=int, default=15)
@@ -444,7 +489,7 @@ def dispatch(args) -> int | None:
     if args.cmd == "leetcode":
         return leetcode_cmd(args.force)
     if args.cmd == "google":
-        return google_cmd(args.action)
+        return google_cmd(args.action, args.account)
     if args.cmd == "mail":
         return mail_cmd(args.query, args.n, args.force)
     if args.cmd == "calendar":

@@ -59,6 +59,8 @@ ABOUT_AMRIT = """What Amrit can do (and how):
   GitHub, LeetCode, Gmail and Google Health (these two stay on the local model), Google Calendar
   and Tasks, the user's code projects, indexed files (local model), Amrit's card inbox, and the
   web (Tavily/Brave search; start a message with "web:" to force one).
+- Extra Gmail accounts, mail only and read-only: `amrit google login --account <name>`, listed by
+  `amrit google accounts`. Mail questions and the hackathon scout cover every account.
 - Yes/No cards: Amrit never changes things by itself. "remind me to ...", "add ... to my
   calendar", "create a task ...", "organize my Downloads" (with preview), "undo the last
   organize", "add these hackathons to my inbox". Cards are answered in the Inbox tab, with

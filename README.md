@@ -197,6 +197,19 @@ GitHub token with `amrit keys add github`; save the Google OAuth client (Desktop
 in Windows Credential Manager. While the OAuth app is in Testing, Google expires the
 sign-in after 7 days; Amrit tells you to run `amrit google login` again.
 
+**A second Gmail account (mail only).** For an address that collects, say, hackathon mail:
+
+1. While the OAuth app is in Testing, add that address as a test user first: Google Cloud
+   Console → Google Auth Platform → Audience → Test users. Without this Google refuses the
+   sign-in (`access_denied`).
+2. `amrit google login --account hack` (name: a-z, 0-9, `-`, up to 20), then pick that address
+   in the browser. Amrit asks for `gmail.readonly` only: no sending, drafts, calendar or tasks.
+3. `amrit google accounts` lists what is connected. `amrit google logout --account hack` removes it.
+
+Mail questions, `amrit mail` and the hackathon scout then cover every account. Each account has
+its own refresh token in Windows Credential Manager (`google:oauth:hack`), and expires after 7
+days like the main one while the app is in Testing.
+
 **Fitness (Google Health API).** One-time setup: in Google Cloud (same project as Gmail)
 enable **Google Health API**, add these scopes on the consent screen's Data access page,
 and keep yourself as a test user:

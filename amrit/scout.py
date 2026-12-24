@@ -127,9 +127,11 @@ class Scout:
         # Gmail: stays on the local model
         try:
             mails = await self.hub.mail(self.cfg.scout_mail_query, 15, emit, force=True)
-            if mails:
+            notes.extend(getattr(mails, "errors", []))
+            # 15 at a time (one account's worth): the local model has a small context
+            for i in range(0, len(mails), 15):
                 text = "\n\n".join(f"From: {m['from']}\nSubject: {m['subject']}\n{m['snippet']}"
-                                   for m in mails)
+                                   for m in mails[i:i + 15])
                 for c in parse_json_list(await self._ask("private", sysp, text, emit)):
                     if isinstance(c, dict):
                         c["_source"] = "gmail"
