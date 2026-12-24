@@ -30,6 +30,7 @@ const ERRORS = {
   bad_reply: "The laptop sent an answer the app could not read.",
   scanner: "The scanner is not available. Paste the link instead.",
   timeout: "The laptop took too long to answer.",
+  asleep: "Laptop is asleep. Wake it, then tap Retry.",
 };
 const explain = (code) => ERRORS[code] || `Something went wrong (${code}).`;
 
@@ -101,7 +102,9 @@ window.amrit = {
     $("pairmsg").textContent = "";
     boot();
   },
+  onKey(key) { deck.onKey(key); },
   back() {
+    if (deck.exitMode()) return true;
     if ($("app").hidden || tab === "home") return false;
     show("home");
     return true;
@@ -111,7 +114,7 @@ window.amrit = {
 // ---- state and banners -----------------------------------------------------------------
 
 let tab = "home", online = null, privacy = false, pending = 0, night = false, worried = false;
-let timerInfo = null, chatting = false, methods = null, robot = null;
+let timerInfo = null, chatting = false, methods = null, robot = null, deck = null;
 
 const has = (m) => !methods || methods.includes(m);
 
@@ -120,6 +123,7 @@ function showError(code) {
   if (code === "local-only") { online = true; privacy = true; }
   $("bannertext").textContent = explain(code);
   const again = code === "unpaired";
+  if (again) deck.exitMode();   // the banner sits under the full-screen modes
   $("bannerbtn").textContent = again ? "Pair again" : "Retry";
   $("bannerbtn").onclick = again ? unpair : () => refresh(true);
   $("banner").hidden = false;
@@ -422,6 +426,7 @@ function show(name) {
   else robot.stop();
   if (name === "inbox") loadInbox();
   if (name === "saved") loadSaved();
+  if (name === "deck") deck.show();
 }
 
 async function loadMethods() {
@@ -435,6 +440,7 @@ async function refresh(force) {
   await loadState();
   if (tab === "inbox") loadInbox();
   if (tab === "saved") loadSaved();
+  if (tab === "deck") deck.show();
   loadBrief(force);
 }
 
@@ -454,6 +460,7 @@ function boot() {
 }
 
 function unpair() {
+  deck.exitMode();
   stopWatch();
   N.unpair();
   history = [];
@@ -469,6 +476,11 @@ function unpair() {
 }
 
 robot = window.AmritRobot($("robot"));
+deck = window.AmritDeck({
+  N, $, el, button, ask, has, explain,
+  asleep() { stopWatch(); showError("asleep"); online = false; paintState(); },
+});
+$("gear").onclick = () => show("settings");
 
 const startPair = (fn) => {
   $("scan").disabled = $("pairgo").disabled = true;
@@ -503,8 +515,9 @@ $("composer").addEventListener("submit", (e) => {
 
 document.addEventListener("visibilitychange", () => {
   if ($("app").hidden) return;
-  if (document.hidden) { stopWatch(); robot.stop(); }
+  if (document.hidden) { stopWatch(); robot.stop(); deck.pause(); }
   else {
+    deck.resume();
     if (tab === "home") robot.start();
     refresh(false);
   }

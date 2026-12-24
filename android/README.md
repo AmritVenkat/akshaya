@@ -51,6 +51,18 @@ keyPassword=YOUR_PASSWORD
 3. Turn on Tailscale on the phone and the laptop.
 4. On the laptop run `amrit phone app`, then scan the QR code in the app.
 
+## Control deck (1.1)
+
+The **Deck** tab sends the fixed actions of the `deck` method (media, volume, lock, screen off,
+focus, open window; sleep needs a 1 s hold). Settings moved to the button on Home. Three
+full-screen modes, left with **Exit** or Back:
+
+- **Slides**: Prev / Next halves. Volume up is next, volume down is previous.
+- **Side display**: clock, focus timer, cards, next event, CPU / RAM / battery. Tap for Exit and
+  the landscape lock. The screen stays awake.
+- **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Turn it on
+  at the laptop first: `amrit deck screen on`.
+
 ## Notes
 
 - All network traffic is Kotlin (`AmritBridge`). It only connects to literal IPv4 addresses in

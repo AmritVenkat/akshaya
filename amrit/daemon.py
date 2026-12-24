@@ -23,6 +23,7 @@ from amrit.events import EventLog
 from amrit.files import FileIndex
 from amrit import actions, agent_bridge, jobs, phone, recipes
 from amrit.approvals import Approvals
+from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.humanize import humanize
 from amrit.naming import bot_name
@@ -89,6 +90,7 @@ class Daemon:
         self._tasks: set[asyncio.Task] = set()
         self._agent_gate = agent_bridge.PushGate()
         self.remote = RemoteLink(self, _owner_only)     # the phone app's link
+        self.deck = Deck(self)                           # the phone's control deck
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
@@ -745,6 +747,8 @@ class Daemon:
                      "not set up (amrit keys add telegram main)")
                      + "; ntfy pushes " + ("on" if self.cfg.ntfy_topic else "off"))
         lines.append(self.remote.state_line())
+        lines.append("Phone control deck: " + ("on" if self.cfg.remote_enabled else "off")
+                     + "; screen view " + ("on" if config.deck_screen_view() else "off"))
         try:
             from amrit.connectors import google as gg, health as hl
             google, health = gg.is_connected(), hl.is_connected()
@@ -1461,6 +1465,31 @@ class Daemon:
         await send({"type": "robot", "pending": self.approvals.pending_count(),
                     "timer": self.timer_state(), "focus": self.focus_on,
                     "night": self.is_night(), "worried": worried, "privacy": self.router.privacy})
+
+    async def _m_deck(self, params, send, reader) -> None:
+        action = str(params.get("action", ""))
+        try:
+            await self.deck.run(action, params.get("confirm") is True)
+        except (ValueError, OSError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send({"type": "deck", "ok": True, "action": action})
+
+    async def _m_deck_state(self, params, send, reader) -> None:
+        await send(await self.deck.state())
+
+    async def _m_deck_screen(self, params, send, reader) -> None:
+        if self.vault.status()["unlocked"]:   # an opened vault file must never reach the phone
+            await send({"type": "error", "message": "screen view is paused while the vault is "
+                                                    "unlocked: lock the vault on the laptop"})
+            return
+        try:
+            msg = await self.deck.screen(params.get("max_width", 960),
+                                         str(params.get("device", "local")))
+        except (ValueError, OSError) as e:
+            await send({"type": "error", "message": str(e)})
+            return
+        await send(msg)
 
     async def _m_capture(self, params, send, reader) -> None:
         """Quick capture: 'task: ...' becomes a card, anything else a memory note."""

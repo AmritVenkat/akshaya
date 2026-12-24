@@ -173,6 +173,11 @@ catch_up_hours = 2
 enabled = true
 port = 8765
 
+[deck]
+# Phone control deck: let a paired phone see this laptop's screen. Off by default.
+# Change it with: amrit deck screen on|off (no restart needed)
+screen_view = false
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -343,6 +348,39 @@ def upgrade_config(text: str) -> None:
         with open(config_path(), "a", encoding="utf-8") as f:
             f.write("\n# ---- added by a newer Amrit ----\n" + "\n\n".join(
                 b.strip() + "\n" for b in missing))
+
+
+def deck_screen_view() -> bool:
+    """[deck] screen_view, read from the file each time so a change needs no restart.
+    Anything unreadable means off."""
+    try:
+        with open(config_path(), "rb") as f:
+            return tomllib.load(f).get("deck", {}).get("screen_view") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_deck_screen_view(on: bool) -> None:
+    """Rewrite only that one line. Raises ValueError if the file can't be changed safely."""
+    ensure_home()   # appends [deck] to an older config
+    path = config_path()
+    text = path.read_bytes().decode("utf-8")
+    head = re.search(r"^\[deck\][ \t]*(#.*)?\r?$", text, re.M)
+    if not head:
+        raise ValueError(f"no [deck] section in {path}")
+    nxt = re.compile(r"^[ \t]*\[", re.M).search(text, head.end())
+    end = nxt.start() if nxt else len(text)
+    body = text[head.end():end]
+    value = "true" if on else "false"
+    body, n = re.subn(r"^([ \t]*screen_view[ \t]*=[ \t]*)\w+", rf"\g<1>{value}", body, flags=re.M)
+    if not n:
+        body = f"\nscreen_view = {value}" + body
+    new = text[:head.end()] + body + text[end:]
+    if tomllib.loads(new).get("deck", {}).get("screen_view") is not on:
+        raise ValueError(f"could not change screen_view in {path}: edit [deck] by hand")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(new.encode("utf-8"))
+    os.replace(tmp, path)
 
 
 def load() -> Config:

@@ -74,3 +74,55 @@ chat text beyond the normal user_input event).
 - Screens: Home (animated robot, online / local-only / cards waiting, today's brief), Chat
   (streaming, safe markdown: text via textContent / escaping renderer), Inbox (cards with
   Yes / No), Recipes & Jobs (run, pause/resume), Settings (laptop, unpair).
+
+## Control deck (v1.1)
+
+Three new laptop methods, all in REMOTE_ALLOWED. They run on the laptop's interactive desktop
+(the daemon runs in the user's session, so `SendInput`/`keybd_event` reach the foreground app).
+
+### `deck` `{"action": str}` -> `{"type": "deck", "ok": true, "action": str}` or `{"type":"error"}`
+Fixed allow-list, nothing else (no free keys, no commands, no paths):
+| action | does |
+|---|---|
+| `play_pause`, `next_track`, `prev_track` | media keys |
+| `vol_up`, `vol_down`, `mute` | volume keys (vol_* = 2 steps) |
+| `slide_next`, `slide_prev` | Right / Left arrow to the foreground app (PowerPoint, PDF, Slides) |
+| `slide_start`, `slide_end` | F5 / Esc |
+| `lock` | LockWorkStation |
+| `screen_off` | monitors off (SC_MONITORPOWER); any key or mouse wakes them |
+| `sleep` | SetSuspendState (sleep). The link drops; the app shows "Laptop is asleep". Needs `"confirm": true` in params or returns error |
+| `focus_25` | starts a 25-min focus timer (same as the robot menu) |
+| `open_window` | opens the Amrit window on the laptop (desktop app `--panel`) |
+Every action is logged (trigger `app`, action name only). Rate limit: 20 actions / 10 s.
+`lock`, `screen_off` and the key actions are done before the reply. `sleep` replies first and
+sleeps about 1 s later. A successful reply means the key was sent, not that an app reacted.
+
+### `deck_state` `{}` -> one message
+`{"type": "deck_state", "time": "15:42", "date": "Wed 24 Dec", "cpu": 23, "ram": {"used_gb": 9.1,
+"total_gb": 15.6, "pct": 58}, "battery": {"pct": 74, "charging": true} | null,
+"timer": {"label", "remaining_s", "focus"} | null, "pending": 32, "next_event": {"title",
+"start": "16:30", "in_min": 48} | null, "privacy": false, "screen_view": false,
+"activity": "<latest humanized event line>" | null}`
+`next_event` comes from the cached calendar only (no new Google call more than once per 10 min).
+
+### `deck_screen` `{"max_width": 960}` -> `{"type": "deck_screen", "jpeg_b64": str, "w": int, "h": int}`
+A downscaled JPEG (quality ~55, max_width clamped 320..1280) of the primary monitor.
+**Off unless the user turned it on at the laptop**: `amrit deck screen on|off` (config
+`[deck] screen_view = false` by default). When off: `{"type": "error", "message": "screen view is
+off: run amrit deck screen on"}`. Never in local-only mode (whole link is off then anyway).
+Max 2 frames / second per device: a faster request waits for its slot, and returns an error
+only when several are already queued. Never written to disk or logs. Other errors (locked screen,
+for one) also come as `{"type": "error", "message": ...}`.
+`deck_state` and `deck_screen` are logged at most once a minute per device.
+
+### App
+- New **Deck** tab (bottom nav): grid of big buttons for the actions above (sleep asks "hold to
+  confirm" 1 s), a **Slides** mode (two huge Prev / Next halves, volume keys on the phone also
+  flip slides while the mode is open if feasible), haptic tap on each press (`AmritNative.vibrate(ms)`).
+- **Side display** mode (from Deck): full-screen, landscape-friendly, keeps the phone awake
+  (`AmritNative.keepAwake(true|false)`): big clock + date, focus timer ring, cards waiting, next
+  event countdown, CPU / RAM / battery bars, the latest activity line; refreshes `deck_state`
+  every 3 s while visible, stops when hidden.
+- **Screen** mode: shows `deck_screen` frames (~1 fps while visible, pinch-zoom), with the
+  "turned off on laptop" message and the command when disabled.
+- App version 1.1.0, versionCode 2 (same signing key, installs over 1.0).

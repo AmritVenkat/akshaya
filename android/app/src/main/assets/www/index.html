@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Amrit</title>
@@ -23,6 +23,7 @@
     <div id="banner" role="alert" hidden><span id="bannertext"></span><button id="bannerbtn"></button></div>
     <main>
       <section id="home" class="screen">
+        <header class="row end"><button id="gear" class="small" aria-label="Settings">&#9881;&#xFE0E; Settings</button></header>
         <canvas id="robot" aria-label="Amrit" role="img"></canvas>
         <div id="pills" class="row center"></div>
         <article class="card">
@@ -38,6 +39,13 @@
           <textarea id="msg" rows="1" placeholder="Ask Amrit…"></textarea>
           <button id="sendbtn" class="primary" type="submit">Send</button>
         </form>
+      </section>
+
+      <section id="deck" class="screen" hidden>
+        <h2>Control deck</h2>
+        <p id="deckoff" class="warn" hidden>Update Amrit on the laptop to use the deck.</p>
+        <div id="modes"></div>
+        <div id="deckgrid"></div>
       </section>
 
       <section id="inbox" class="screen" hidden>
@@ -71,13 +79,76 @@
     <nav>
       <button data-tab="home" aria-current="page">Home</button>
       <button data-tab="chat">Chat</button>
+      <button data-tab="deck">Deck</button>
       <button data-tab="inbox">Inbox<span id="badge" hidden></span></button>
       <button data-tab="saved">Recipes</button>
-      <button data-tab="settings">Settings</button>
     </nav>
   </div>
+  <section id="slides" class="mode" aria-label="Slides" hidden>
+    <header class="row">
+      <button id="slidestart" class="small">Start show</button>
+      <button id="slideend" class="small">End show</button>
+      <button class="small" data-exit>Exit</button>
+    </header>
+    <div id="halves">
+      <button id="slideprev"><b>&#8249;</b>Prev</button>
+      <button id="slidenext" class="primary"><b>&#8250;</b>Next</button>
+    </div>
+    <p class="muted center-text">Volume up: next · Volume down: previous</p>
+  </section>
+
+  <section id="side" class="mode" aria-label="Side display" hidden>
+    <div id="sidetools" class="row center" hidden>
+      <button id="rotate" class="small" aria-pressed="false">Lock landscape</button>
+      <button class="small" data-exit>Exit</button>
+    </div>
+    <div id="sidegrid">
+      <div id="sideclock">
+        <div id="clock">--:--</div>
+        <div id="date" class="muted"></div>
+        <div class="row center">
+          <span id="sideprivacy" class="pill gold" hidden>local-only</span>
+          <span id="sidestate" class="warn" role="status"></span>
+        </div>
+      </div>
+      <div id="ring" class="tile">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="track" cx="60" cy="60" r="54"></circle>
+          <circle id="arc" cx="60" cy="60" r="54" pathLength="100" transform="rotate(-90 60 60)"></circle>
+        </svg>
+        <div><div id="timerleft"></div><div id="timerlabel" class="muted"></div></div>
+      </div>
+      <div class="tile">
+        <div id="waiting"></div>
+        <h3 class="muted">Next</h3>
+        <div id="eventtitle"></div>
+        <div id="eventwhen" class="muted"></div>
+      </div>
+      <div class="tile" id="meters"></div>
+      <div id="activity" class="muted"></div>
+    </div>
+  </section>
+
+  <section id="screenview" class="mode" aria-label="Laptop screen" hidden>
+    <header class="row">
+      <span id="screenstate" class="muted" role="status"></span>
+      <button class="small" data-exit>Exit</button>
+    </header>
+    <div id="stage">
+      <img id="frame" alt="Laptop screen" hidden>
+      <div id="screenoff" hidden>
+        <p id="screenoffmsg" class="warn"></p>
+        <p class="muted">On your laptop run:</p>
+        <p><code>amrit deck screen on</code></p>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" role="status" hidden></div>
+
   <script src="robot.js"></script>
   <script src="md.js"></script>
+  <script src="deck.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

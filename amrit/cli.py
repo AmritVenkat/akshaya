@@ -512,6 +512,24 @@ def phone_cmd(action: str, device_id: str | None = None) -> int:
     return 0
 
 
+def deck_cmd(action: str) -> int:
+    """The phone's screen view. Changes the config file, so no daemon is needed."""
+    try:
+        if action != "status":
+            config.set_deck_screen_view(action == "on")
+        config.ensure_home()
+    except (OSError, ValueError) as e:
+        err.print(str(e), style="red", markup=False)
+        return 1
+    if config.deck_screen_view():
+        console.print("[yellow]Screen view on[/]: a paired phone can see this laptop's screen. "
+                      "Turn it off with: amrit deck screen off", highlight=False)
+    else:
+        console.print("Screen view off: phones cannot see this screen. Allow it with: "
+                      "amrit deck screen on", highlight=False)
+    return 0
+
+
 # ---- keys / privacy -------------------------------------------------------
 
 def _keystore():
@@ -1038,6 +1056,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="app = pair the Android app; pair = pair the Telegram bot")
     ph.add_argument("id", nargs="?", help="device id for revoke")
 
+    dk = sub.add_parser("deck", help="the phone app's control deck")
+    dk.add_argument("what", choices=["screen"], help="screen = let the phone see this screen")
+    dk.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
+
     n = sub.add_parser("notify", help="phone alerts")
     n.add_argument("action", choices=["test", "send"])
     n.add_argument("message", nargs="?", default=f"Hello from {bot_name()} 👋")
@@ -1112,6 +1134,8 @@ def main(argv: list[str] | None = None) -> int:
         return usage_cmd(args.since)
     if args.cmd == "phone":
         return phone_cmd(args.action, args.id)
+    if args.cmd == "deck":
+        return deck_cmd(args.action)
     if args.cmd == "notify":
         return notify_cmd(args.message)
     return chat(None)

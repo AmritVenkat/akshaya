@@ -30,8 +30,10 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 REMOTE_ALLOWED = frozenset({
     "status", "robot_state", "brief", "chat", "chat_end", "inbox", "decide", "recipe_list",
     "recipe_run", "job_list", "job_pause", "job_resume", "job_run", "timer", "morning", "watch",
-    "log",
+    "log", "deck", "deck_state", "deck_screen",
 })
+# polled every few seconds by the phone: one log line a minute, not one per call
+POLLED = frozenset({"deck_state", "deck_screen"})
 MAX_DEVICES = 5
 MAX_BODY = 64 * 1024
 MAX_HEAD = 16 * 1024
@@ -211,7 +213,11 @@ def remote_params(method: str, p: dict) -> dict:
         if p.get("run") is not None:
             out["run"] = number("run", 0, 0, 2**62)
         return {**out, "limit": number("limit", 200, 1, 500)}
-    return {}   # status, robot_state, recipe_list, job_list
+    if method == "deck":
+        return {"action": str(p.get("action", "")), "confirm": p.get("confirm") is True}
+    if method == "deck_screen":
+        return {"max_width": number("max_width", 960, 320, 1280)}
+    return {}   # status, robot_state, recipe_list, job_list, deck_state
 
 
 class RemoteLink:
@@ -232,6 +238,7 @@ class RemoteLink:
         self._banned: dict[str, float] = {}
         self._conns: set[asyncio.Task] = set()
         self._streams: list[tuple[str, asyncio.Event]] = []  # (device id, revoked)
+        self._polled: dict[tuple[str, str], float] = {}      # (device, method) -> last logged
 
     # ---- listener ------------------------------------------------------
 
@@ -515,7 +522,15 @@ class RemoteLink:
         except ValueError as e:
             await self._reply(writer, 400, {"error": str(e)})
             return
-        self._log_call(device, method)
+        if method == "deck_screen":
+            params["device"] = device   # set here, so a phone can't pick another's frame budget
+        if method in POLLED:
+            now = time.monotonic()
+            if now - self._polled.get((device, method), -60.0) >= 60:
+                self._polled[(device, method)] = now
+                self._log_call(device, method)
+        elif method != "deck":          # the deck logs each action by name
+            self._log_call(device, method)
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
                      b"Transfer-Encoding: chunked\r\nCache-Control: no-store\r\n"
                      b"Connection: close\r\n\r\n")

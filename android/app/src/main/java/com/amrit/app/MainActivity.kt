@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -23,6 +24,9 @@ import java.io.ByteArrayInputStream
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var bridge: AmritBridge
+
+    /** Set by the page while Slides mode is open. */
+    @Volatile var captureVolume = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +69,8 @@ class MainActivity : AppCompatActivity() {
         web.webViewClient = object : WebViewClient() {
             // Bundled files only: every other request gets an empty 403, never the network.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                // Screen mode shows frames as data: images. They carry their own bytes.
+                if (request.url.scheme == "data" && request.url.toString().startsWith("data:image/")) return null
                 if (isAsset(request.url)) {
                     assets.shouldInterceptRequest(request.url)?.let { return it }
                 }
@@ -100,6 +106,17 @@ class MainActivity : AppCompatActivity() {
         })
 
         web.loadUrl("https://$ASSET_HOST/assets/www/index.html")
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val name = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> "vol_up"
+            KeyEvent.KEYCODE_VOLUME_DOWN -> "vol_down"
+            else -> null
+        }
+        if (name == null || !captureVolume) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) bridge.key(name)
+        return true    // consumed: the phone's own volume does not change
     }
 
     private fun isAsset(url: Uri) =

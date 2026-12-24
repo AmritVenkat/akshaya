@@ -1,9 +1,17 @@
 package com.amrit.app
 
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -115,6 +123,52 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
         cancelAll()
         store.clear()
     }
+
+    // ---- phone hardware ----------------------------------------------------------------
+
+    /** A short haptic tick, never longer than 100 ms. */
+    @JavascriptInterface
+    fun vibrate(ms: Int) {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            activity.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            activity.getSystemService(Vibrator::class.java)
+        }
+        vibrator?.vibrate(
+            VibrationEffect.createOneShot(ms.coerceIn(1, 100).toLong(), VibrationEffect.DEFAULT_AMPLITUDE),
+        )
+    }
+
+    @JavascriptInterface
+    fun keepAwake(on: Boolean) = activity.runOnUiThread {
+        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** true: landscape either way up. false: back to following the phone. */
+    @JavascriptInterface
+    fun setLandscape(on: Boolean) = activity.runOnUiThread {
+        activity.requestedOrientation =
+            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    /** Hides the status and navigation bars; a swipe shows them for a moment. */
+    @JavascriptInterface
+    fun immersive(on: Boolean) = activity.runOnUiThread {
+        val bars = WindowCompat.getInsetsController(activity.window, web)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) bars.hide(WindowInsetsCompat.Type.systemBars())
+        else bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /** While on, the volume keys reach the page as onKey('vol_up' | 'vol_down'). */
+    @JavascriptInterface
+    fun captureVolumeKeys(on: Boolean) {
+        activity.captureVolume = on
+    }
+
+    fun key(name: String) = js("onKey(${quote(name)})")
 
     // ---- calls -------------------------------------------------------------------------
 

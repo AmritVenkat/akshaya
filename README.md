@@ -447,6 +447,16 @@ files directly, though a chat answer may quote what Amrit knows. While local-onl
 link refuses every call. `[remote] enabled = false` turns it off. Protocol:
 [docs/PHONE_APP.md](docs/PHONE_APP.md).
 
+### Control deck
+
+A paired phone can press media, volume and slide keys, lock the laptop, turn the screen off, put
+it to sleep, start a 25-minute focus timer, open the Amrit window and show a side display (clock,
+timer, cards, next event, CPU, RAM, battery). The list is fixed: no typing, commands or files.
+
+Seeing the laptop's screen from the phone is off until you allow it at the laptop:
+`amrit deck screen on` (`off` to stop, `status` to check, no restart needed). While it is on, the
+phone sees whatever is on the primary monitor, including anything private you have open.
+
 ## Claude Code pings
 
 Claude Code can report to Amrit, so the robot reacts and your phone buzzes when you are away.
